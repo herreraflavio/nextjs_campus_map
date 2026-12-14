@@ -1,0 +1,103 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSession } from "next-auth/react";
+import { useMapId } from "@/app/context/MapContext";
+import type { PixelBoard } from "@/app/types/pixelGrid";
+
+const pathFor = (id: string) => "/api/maps/" + encodeURIComponent(id) + "/pixels";
+
+export function usePixelBoard(open: boolean) {
+  const mapId = useMapId();
+  const { data: session, status } = useSession();
+  const [board, setBoard] = useState<PixelBoard | null>(null);
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const [clockOffset, setClockOffset] = useState(0);
+  const request = useRef<AbortController | null>(null);
+  const writing = useRef(false);
+  const url = pathFor(mapId);
+  const user = session?.user?.email;
+
+  const load = useCallback(async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    try {
+      const response = await fetch(url, { cache: "no-store", signal: controller.signal });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not load the pixel board.");
+      if (controller.signal.aborted) return;
+      setBoard(data);
+      setClockOffset(data.serverTime - Date.now());
+      setError("");
+    } catch (reason) {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Could not load the board.");
+    }
+  }, [url]);
+
+  useEffect(() => {
+    setBoard(null);
+    if (status !== "loading") void load();
+    return () => request.current?.abort();
+  }, [user, status, load]);
+
+  const hasAreas = !!board?.areas.length;
+  useEffect(() => {
+    if (status === "loading") return;
+    const refresh = () => {
+      if (!document.hidden && !writing.current) void load();
+    };
+    const timer = window.setInterval(refresh, open ? 5000 : hasAreas ? 15000 : 60000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [open, status, hasAreas, load]);
+
+  async function change(method: "POST" | "PATCH", payload: object) {
+    if (!board || writing.current) return false;
+    writing.current = true;
+    request.current?.abort();
+    setPending(true);
+    setError("");
+    try {
+      const response = await fetch(url, {
+        method, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...payload, configVersion: board.configVersion }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        if ([401, 403, 409, 429].includes(response.status)) await load();
+        throw new Error(data.error || "Could not save the change.");
+      }
+      if (method === "POST" && data.nextAt === 0) {
+        // Back-to-back placements only need the cell confirmed by the server.
+        // Polling still reconciles changes made by other people.
+        setBoard(current => {
+          if (!current || current.configVersion !== board.configVersion) return current;
+          const { areaId, key, color } = data;
+          const cells = { ...current.paint[areaId] };
+          if (color === null) delete cells[key];
+          else cells[key] = color;
+          return {
+            ...current,
+            paint: { ...current.paint, [areaId]: cells },
+            nextAt: { ...current.nextAt, [areaId]: 0 },
+          };
+        });
+      } else {
+        await load();
+      }
+      return true;
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not save the change.");
+      return false;
+    } finally {
+      writing.current = false;
+      setPending(false);
+    }
+  }
+  return { board, user, pending, error, clockOffset, load, change };
+}

@@ -1,19 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Extent from "@arcgis/core/geometry/Extent";
 import { useSession } from "next-auth/react";
 import { useMapId } from "@/app/context/MapContext";
 import { saveMapToServer } from "@/app/helper/saveMap";
 import SettingsIcon from "@mui/icons-material/Settings";
+import BuilderButton from "../../button/BuilderButton";
 import DeleteIcon from "@mui/icons-material/Delete";
 import AddIcon from "@mui/icons-material/Add";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
 import {
   Box,
   Button,
+  Checkbox,
+  FormControlLabel,
   Divider,
   IconButton,
+  Popper,
   TextField,
   Typography,
 } from "@mui/material";
@@ -28,6 +32,8 @@ import type {
   FeatureLayerConfig as SharedFeatureLayerConfig,
 } from "@/app/types/myTypes";
 import { normalizeApiSourceTabs, type ApiSourceTab } from "@/app/types/apiSources";
+import { normalizeMapTile } from "@/app/types/mapTile";
+import { normalizeMapIcons } from "@/app/types/mapIcons";
 
 export interface FeatureLayerConfig extends SharedFeatureLayerConfig {
   id: string;
@@ -91,7 +97,10 @@ function lonLatToMercator(
 }
 
 export default function MapSettingsPanel({ canEdit = false }: { canEdit?: boolean }) {
+  const trigger = useRef<HTMLButtonElement>(null);
   const [openSettings, setOpenSettings] = useState(false);
+  const [icons, setIcons] = useState(() => normalizeMapIcons());
+  const [pixelEditorReady, setPixelEditorReady] = useState(false);
   const [center, setCenter] = useState({ x: "", y: "" });
   const [zoom, setZoom] = useState(10);
   const [layers, setLayers] = useState<FeatureLayerConfig[]>([]);
@@ -113,13 +122,18 @@ export default function MapSettingsPanel({ canEdit = false }: { canEdit?: boolea
   const userEmail = session?.user?.email;
   const mapId = useMapId();
 
+  useEffect(() => {
+    const sync = (event: Event) => setPixelEditorReady((event as CustomEvent<boolean>).detail);
+    settingsEvents.addEventListener("pixel-editor-ready", sync);
+    return () => settingsEvents.removeEventListener("pixel-editor-ready", sync);
+  }, []);
+
   function setMapCenterInViewSR(x: number, y: number) {
     const sr = MapViewRef.current?.spatialReference ?? {
       wkid: 3857,
       latestWkid: 3857,
     };
     settingsRef.current.center = { spatialReference: sr, x, y } as any;
-    settingsEvents.dispatchEvent(new Event("change"));
   }
 
   const handleCapture = (type: "center" | "zoom" | "constraints") => {
@@ -181,6 +195,7 @@ export default function MapSettingsPanel({ canEdit = false }: { canEdit?: boolea
       );
       setLayers(featureLayers);
       setMapTile(settingsRef.current.mapTile);
+      setIcons(normalizeMapIcons(settingsRef.current.mapIcons));
       setBaseMap(settingsRef.current.baseMap);
 
       const fromRef = coerceStringArray((settingsRef.current as any).apiSources);
@@ -231,7 +246,8 @@ export default function MapSettingsPanel({ canEdit = false }: { canEdit?: boolea
 
     const layersSorted = normalizeLayers(layers);
     settingsRef.current.featureLayers = layersSorted;
-    settingsRef.current.mapTile = mapTile;
+    settingsRef.current.mapTile = normalizeMapTile(mapTile);
+    settingsRef.current.mapIcons = icons;
     settingsRef.current.baseMap = baseMap;
 
     const cleaned = apiSources.map((s) => s.trim()).filter(Boolean);
@@ -249,7 +265,8 @@ export default function MapSettingsPanel({ canEdit = false }: { canEdit?: boolea
         center: [s.center.x, s.center.y] as [number, number],
         constraints: s.constraints,
         featureLayers: layersSorted,
-        mapTile,
+        mapTile: s.mapTile,
+        mapIcons: icons,
         baseMap,
         apiSources: deduped,
         apiSourceTabs,
@@ -270,6 +287,7 @@ export default function MapSettingsPanel({ canEdit = false }: { canEdit?: boolea
         normalizeLayers((s.featureLayers ?? []) as Partial<FeatureLayerConfig>[]),
       );
       setMapTile(s.mapTile);
+      setIcons(normalizeMapIcons(s.mapIcons));
       setBaseMap(s.baseMap);
       setZoom(s.zoom);
 
@@ -303,38 +321,41 @@ export default function MapSettingsPanel({ canEdit = false }: { canEdit?: boolea
 
   return (
     <>
-      <IconButton
+      <BuilderButton
+        ref={trigger}
+        icon={<SettingsIcon />}
         aria-label="Map settings"
+        aria-expanded={openSettings}
+        aria-controls={openSettings ? "map-settings" : undefined}
         onClick={toggleSettings}
-        sx={{
-          position: "absolute",
-          bottom: { xs: "calc(34vh + 25px)", md: 25 },
-          left: { xs: 16, md: 360 },
-          width: 50,
-          height: 50,
-          bgcolor: "background.paper",
-          border: 1,
-          zIndex: 9999,
-        }}
       >
-        <SettingsIcon fontSize="large" />
-      </IconButton>
+        Settings
+      </BuilderButton>
 
-      {openSettings && (
+      <Popper
+        open={openSettings}
+        anchorEl={trigger.current}
+        placement="bottom-end"
+        modifiers={[{ name: "offset", options: { offset: [0, 10] } },
+          { name: "preventOverflow", options: { padding: 8 } }]}
+        sx={{ zIndex: 2100 }}
+      >
         <Box
+          id="map-settings"
+          role="region"
+          aria-label="Map Settings"
           sx={{
-            position: "absolute",
-            bottom: { xs: "calc(34vh + 85px)", md: 25 },
-            left: { xs: 16, md: 420 },
-            zIndex: 99,
             bgcolor: "background.paper",
             color: "text.primary",
             border: 1,
+            borderColor: "divider",
+            borderRadius: 1,
+            boxShadow: 4,
             p: 1,
-            width: { xs: "calc(100vw - 32px)", md: 300 },
-            height: 500,
-            maxHeight: { xs: "calc(66vh - 110px)", md: 500 },
-            overflow: "scroll",
+            boxSizing: "border-box",
+            width: "min(330px, calc(100vw - 16px))",
+            maxHeight: "min(520px, calc(100dvh - 80px))",
+            overflow: "auto",
           }}
         >
           <Box
@@ -372,6 +393,20 @@ export default function MapSettingsPanel({ canEdit = false }: { canEdit?: boolea
                 <Divider sx={{ my: 2 }} />
               </>
             )}
+            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Map icons</Typography>
+            {([["calendar", "Calendar filters"], ["directions", "Turn-by-turn directions"]] as const)
+              .map(([key, label]) => (
+                <FormControlLabel key={key} sx={{ display: "flex", ml: 0 }} label={label}
+                  control={<Checkbox size="small" checked={icons[key]}
+                    onChange={(_, checked) => setIcons(current => ({ ...current, [key]: checked }))} />} />
+              ))}
+            {canEdit && (
+              <Button size="small" variant="outlined" sx={{ mt: 1 }} disabled={!pixelEditorReady} onClick={() => {
+                settingsEvents.dispatchEvent(new Event("edit-pixel-areas"));
+                setOpenSettings(false);
+              }}>Manage pixel areas</Button>
+            )}
+            <Divider sx={{ my: 2 }} />
             <MapControls
               centerX={center.x}
               centerY={center.y}
@@ -476,7 +511,7 @@ export default function MapSettingsPanel({ canEdit = false }: { canEdit?: boolea
             </Button>
           </Box>
         </Box>
-      )}
+      </Popper>
     </>
   );
 }

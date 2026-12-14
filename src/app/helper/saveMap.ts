@@ -261,8 +261,9 @@ export function generateExport(): {
   events: EventPoint[];
   categories: MapCategory[];
 } {
-  const polyLayer = finalizedLayerRef.current as any;
-  const labelLayer = labelsLayerRef.current as any;
+  const beforeSketch = finalizedLayerRef.beforeSketch;
+  const drawings = beforeSketch?.drawings ?? finalizedLayerRef.current?.graphics?.items ?? [];
+  const labelGraphics = beforeSketch?.labels ?? labelsLayerRef.current?.graphics?.items ?? [];
 
   const events: EventPoint[] = [];
   const processedIds = new Set<string>();
@@ -374,13 +375,11 @@ export function generateExport(): {
     });
   }
 
-  const polygons: DrawingExport[] = (
-    (polyLayer?.graphics?.items || []) as any[]
-  )
+  const polygons: DrawingExport[] = (drawings as any[])
     .map((g: any, index: number) => serializeDrawing(g, index))
     .filter((d): d is DrawingExport => d !== null);
 
-  const labels: Label[] = (labelLayer?.graphics?.items || []).map(
+  const labels: Label[] = labelGraphics.map(
     (l: any) => {
       const sym = l.symbol as any;
       const attrs = {

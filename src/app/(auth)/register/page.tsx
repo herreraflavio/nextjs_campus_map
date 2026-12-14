@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { signIn } from "next-auth/react";
+import { authenticate } from "@/app/helper/authenticate";
 import { useRouter } from "next/navigation";
 import NextLink from "next/link";
 import {
@@ -23,30 +23,11 @@ export default function RegisterPage() {
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
-
     try {
-      const res = await fetch("/api/auth/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
-
-      if (!res.ok) {
-        let message = "Registration failed";
-        try {
-          const data = await res.json();
-          message = data?.message || message;
-        } catch {
-          // ignore JSON parsing errors
-        }
-        setError(message);
-        return;
-      }
-
-      await signIn("credentials", { email, password, redirect: false });
+      await authenticate(email, password, true);
       router.push("/");
-    } catch {
-      setError("Server error");
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Could not sign in.");
     }
   }
 

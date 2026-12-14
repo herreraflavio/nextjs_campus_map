@@ -23,6 +23,18 @@ const savedSidebar = { backgroundColor: '#182436', borderColor: '#556677', textC
 const popupModule = load('src/app/types/mapPopup.ts');
 const savedPopup = { backgroundColor: '#203040', borderColor: '#778899', textColor: '#ffffff' };
 
+test('only missing tile settings get the legacy overlay in the builder and lite map', () => {
+  const { normalizeMapTile, DEFAULT_MAP_TILE } = load('src/app/types/mapTile.ts');
+  const { createLiteMapPayload } = load('src/lib/liteMap.ts');
+  const custom = 'https://example.test/tiles/{level}/{col}/{row}.png';
+  for (const [value, expected] of [
+    [undefined, DEFAULT_MAP_TILE], ['', ''], ['   ', ''], [null, ''], ['  ' + custom + '  ', custom],
+  ]) {
+    assert.equal(normalizeMapTile(value), expected);
+    assert.equal(createLiteMapPayload({ settings: { mapTile: value } }).settings.mapTile, expected);
+  }
+});
+
 for (const [name, validate, normalize] of [
   ['sidebar', sidebarModule.isMapSidebarSettings, sidebarModule.normalizeMapSidebar],
   ['popup', popupModule.isMapPopupSettings, popupModule.normalizeMapPopup],
@@ -161,6 +173,8 @@ test('map API validates, authorizes, persists, reloads, and preserves settings f
   const context = { params: Promise.resolve({ id: String(mapId) }) };
   const body = { userEmail: 'owner@example.test', polygons: [], labels: [], events: [], categories: [], settings: { zoom: 15, center: [-120, 37], constraints: null, featureLayers: [] } };
   const post = (value) => route.POST(new Request('http://localhost/api/maps/map', { method: 'POST', body: JSON.stringify(value) }), context);
+  const saveIcons = mapIcons => post({ ...body, settings: { ...body.settings, mapIcons } });
+  assert.equal((await saveIcons({ calendar: 'false', directions: true })).status, 400);
   assert.equal((await post({ ...body, settings: { ...body.settings, topBar: { ...savedBar, backgroundColor: 'invalid' } } })).status, 400);
   assert.equal((await post({ ...body, settings: { ...body.settings, sidebar: { ...savedSidebar, borderColor: 'invalid' } } })).status, 400);
   assert.equal((await post({ ...body, settings: { ...body.settings, popup: { ...savedPopup, textColor: 'invalid' } } })).status, 400);
@@ -172,6 +186,9 @@ test('map API validates, authorizes, persists, reloads, and preserves settings f
   assert.equal(writes, 0);
   user = { _id: ownerId };
   assert.equal((await post(body)).status, 200);
+  assert.deepEqual(map.settings.mapIcons, { calendar: true, directions: true });
+  const icons = { calendar: false, directions: true };
+  assert.equal((await saveIcons(icons)).status, 200);
   assert.deepEqual(map.settings.topBar, savedBar);
   assert.deepEqual(map.settings.sidebar, savedSidebar);
   assert.deepEqual(map.settings.popup, savedPopup);
@@ -180,11 +197,13 @@ test('map API validates, authorizes, persists, reloads, and preserves settings f
   const reloaded = await (await route.GET(new Request('http://localhost/api/maps/map'), context)).json();
   assert.deepEqual(reloaded.settings.topBar, { ...cleared, backgroundColor: '#abcdef' });
   assert.deepEqual(reloaded.settings.sidebar, savedSidebar);
+  assert.deepEqual(reloaded.settings.mapIcons, icons, 'Unrelated saves preserve the icon switches');
   assert.deepEqual(reloaded.settings.popup, savedPopup);
   assert.equal((await post({ ...body, settings: { ...body.settings, popup: { ...savedPopup, textColor: '#ABCDEF' } } })).status, 200);
   assert.equal(map.settings.popup.textColor, '#abcdef');
   const lite = load('src/lib/liteMap.ts').createLiteMapPayload(map);
   assert.deepEqual(lite.settings.popup, map.settings.popup);
+  assert.deepEqual(lite.settings.mapIcons, icons);
   assert.equal((await post({ ...body, settings: { ...body.settings, popup: null } })).status, 200);
   assert.equal(map.settings.popup, null);
   assert.deepEqual(map.settings.sidebar, savedSidebar, 'Popup reset preserves sidebar colors');
@@ -198,4 +217,12 @@ test('map API validates, authorizes, persists, reloads, and preserves settings f
   assert.equal((await post({ ...body, settings: { ...body.settings, apiSources: [sourceTabs[0].url], apiSourceTabs: updatedTabs } })).status, 200);
   assert.deepEqual(map.settings.apiSourceTabs, updatedTabs);
   assert.equal((await post({ ...body, settings: { ...body.settings, apiSourceTabs: [{ url: sourceTabs[0].url, tabName: 123 }] } })).status, 400);
+  const saveTile = mapTile => post({ ...body, settings: { ...body.settings, mapTile } });
+  const custom = 'https://example.test/tiles/MapServer';
+  assert.equal((await saveTile(custom)).status, 200);
+  assert.equal(map.settings.mapTile, custom);
+  assert.equal((await saveTile('')).status, 200);
+  assert.equal((await post(body)).status, 200); // Older clients may omit mapTile.
+  const afterClear = await (await route.GET(new Request('http://localhost/api/maps/map'), context)).json();
+  assert.equal(afterClear.settings.mapTile, '');
 });

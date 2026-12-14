@@ -13,39 +13,17 @@ fs.mkdirSync(output, { recursive: true });
 fs.writeFileSync(path.join(fixtureDir, 'page.tsx'), `"use client";
 import { useEffect, useState } from "react";
 import { SessionProvider } from "next-auth/react";
-import { CacheProvider } from "@emotion/react";
-import createCache from "@emotion/cache";
-import { useSearchParams, useServerInsertedHTML } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import LoggedInDashboard from "@/app/components/LoggedInDashboard";
 import { MapProvider } from "@/app/context/MapContext";
 import { MapViewRef, settingsRef, finalizedLayerRef, editingLayerRef } from "@/app/components/map/arcgisRefs";
 export default function Verify() {
   const query = useSearchParams();
   const [id, setId] = useState("${ids[0]}");
-  // Insert fixture Emotion styles into the head, where the App Router expects
-  // them, rather than letting cache hydration move inline nodes out of the body.
-  const [{ cache, flush }] = useState(() => {
-    const cache = createCache({ key: "loading-fixture" });
-    cache.compat = true;
-    const previousInsert = cache.insert;
-    let names: string[] = [];
-    cache.insert = (...args) => {
-      const serialized = args[1];
-      if (cache.inserted[serialized.name] === undefined) names.push(serialized.name);
-      return previousInsert(...args);
-    };
-    return { cache, flush: () => { const result = names; names = []; return result; } };
-  });
-  useServerInsertedHTML(() => {
-    const names = flush();
-    if (!names.length) return null;
-    const styles = names.map(name => cache.inserted[name]).join("");
-    return <style data-emotion={cache.key + " " + names.join(" ")} dangerouslySetInnerHTML={{ __html: styles }} />;
-  });
   useEffect(() => { Object.assign(window, { verifyMapView: MapViewRef, verifySettings: settingsRef, verifyDrawings: finalizedLayerRef, verifyEditing: editingLayerRef, switchVerifyMap: setId }); }, []);
   const session = { user: { email: "verify@example.test" }, expires: "2099-01-01" };
   if (query.get("iframe")) return <iframe title="Shared map" src="/share/${ids[0]}" style={{ width: "100%", height: "100vh", border: 0 }} />;
-  return <CacheProvider value={cache}><SessionProvider session={session}><MapProvider mapId={id}><LoggedInDashboard user={session.user} canEdit /></MapProvider></SessionProvider></CacheProvider>;
+  return <SessionProvider session={session}><MapProvider mapId={id}><LoggedInDashboard user={session.user} canEdit mapTitle="Campus spaces" /></MapProvider></SessionProvider>;
 }`);
 
 const checked = [], errors = [], consoleErrors = [], failedResponses = [], posts = [];
@@ -131,6 +109,7 @@ async function assertSamples(surface) {
       };
       requestAnimationFrame(sample);
     });
+    await context.route('**/api/maps/*/pixels', require('./pixel-board-fixture.cjs'));
     await context.route('**/api/auth/session', route => route.fulfill({ json: { user: { email: 'verify@example.test' }, expires: '2099-01-01' } }));
     await context.route('**/api/maps/*', async route => {
       const id = route.request().url().split('/').at(-1);
@@ -182,13 +161,31 @@ async function assertSamples(surface) {
     assert.equal(await page.evaluate(() => window.loadingSamples.length), 2);
     pass('Background zoom/layer updates keep the map visible without another initial loading transition');
 
-    await page.getByRole('button', { name: 'Start Drawing', exact: true }).click();
+    const tools = page.getByRole('group', { name: 'Map tools' });
+    const tool = name => tools.getByRole('button', { name, exact: true });
+    const title = page.getByRole('heading', { name: 'Campus spaces', exact: true });
+    const lastButton = await tool('Manage Events').boundingBox();
+    assert.ok((await title.boundingBox()).x >= lastButton.x + lastButton.width);
+    await tool('Start Drawing').click();
     await page.getByRole('button', { name: 'Stop Drawing', exact: true }).waitFor({ timeout: 60000 });
     assert.equal(await page.evaluate(() => window.verifyDrawings.current.graphics.length), 0);
     assert.equal(await page.evaluate(() => window.verifyEditing.current.graphics.length), 1);
+    await tool('Map settings').click();
+    const tile = page.getByLabel('Tile URL:', { exact: true });
+    await tile.fill('unsaved draft');
+    await tool('Add Events').click();
+    await page.getByRole('dialog', { name: 'Add Campus Event' }).getByRole('button', { name: 'Close', exact: true }).click();
+    await tool('Manage Events').click();
+    await page.getByRole('button', { name: 'Close Dashboard' }).click();
+    assert.equal(await tile.inputValue(), 'unsaved draft');
+    await tile.fill('');
+    await page.getByRole('button', { name: 'Apply All Edits' }).click();
+    await until(() => posts.length > 0, 'settings save while drawing');
+    assert.deepEqual(posts.at(-1).polygons.map(item => item.attributes.id), ['saved-point']);
+    const beforeStop = posts.length;
     await page.getByRole('button', { name: 'Stop Drawing', exact: true }).click();
     await page.getByRole('button', { name: 'Start Drawing', exact: true }).waitFor();
-    await until(() => posts.length > 0, 'drawing autosave');
+    await until(() => posts.length > beforeStop, 'drawing autosave');
     assert.equal(posts.at(-1).polygons.length, 1);
     assert.equal(posts.at(-1).polygons[0].attributes.id, 'saved-point');
     assert.equal(await page.evaluate(() => window.initialView === window.verifyMapView.current), true);

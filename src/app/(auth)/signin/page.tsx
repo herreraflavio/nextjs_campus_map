@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { signIn } from "next-auth/react";
+import { authenticate } from "@/app/helper/authenticate";
 import { useRouter } from "next/navigation";
 import NextLink from "next/link";
 import {
@@ -23,20 +23,11 @@ export default function SignInPage() {
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
-
-    const res = await signIn("credentials", {
-      email,
-      password,
-      redirect: false,
-    });
-
-    if (res?.error) {
-      setError("Invalid credentials");
-      return;
-    }
-
-    if (res?.ok) {
+    try {
+      await authenticate(email, password);
       router.push("/");
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Could not sign in.");
     }
   }
 

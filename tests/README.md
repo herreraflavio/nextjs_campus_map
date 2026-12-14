@@ -1,4 +1,33 @@
-# Map top bar checks
+# Map controls and pixel painting
+
+Run `node --test tests/*.test.cjs` with the repository's installed dependencies.
+The pixel tests exercise grid sizing at different latitudes, boundary validation,
+map privacy, overwrite behavior, per-account cooldowns, and owner edits.
+
+For a browser check, use a disposable map and two accounts. Area changes and
+pixel placements save immediately, independently of the builder's autosave.
+
+1. In **Settings → Map icons**, toggle each control and click **Apply All Edits**.
+   Reload the builder and the shared view to check that both reflect the change.
+2. As the owner, open **Settings → Manage pixel areas → Draw boundary**.
+   Choose three or more corners and finish the shape. Save the default 5 m
+   pixels and 60 second wait. Draw a second, separate area with 10 m pixels
+   and switch **Use cooldown** off.
+3. In the shared view, open the pencil, select a color and a cell, then sign
+   in or create an account. Verify that the selection survives sign-in.
+   Place a pixel, reload, and check that the first area still shows the
+   countdown. The second area should allow immediate placement and replacement.
+   Turn **Use cooldown** back on in the second area and verify that the saved
+   duration returns. The first new placement should start the countdown.
+4. Try a point outside both areas. Confirm that placing is disabled. Change
+   the second area's size as the owner and check that the first is unchanged.
+   Resizing should request confirmation if cells would merge or disappear.
+5. Choose **Eraser** beside the custom color and tap a painted cell.
+   Select **Remove pixel** and reload. Verify that the cell is empty, its
+   neighbors are intact, and the area's cooldown applies. Empty cells should
+   disable removal. Choosing any color should return to painting.
+
+## Map top bar checks
 
 Run the regression checks with the repository's installed dependencies:
 

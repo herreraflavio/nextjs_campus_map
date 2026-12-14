@@ -2,6 +2,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import StopIcon from "@mui/icons-material/Stop";
+import BuilderButton from "../../button/BuilderButton";
 import {
   editingLayerRef,
   finalizedLayerRef,
@@ -9,6 +12,7 @@ import {
   MapViewRef,
   GraphicRef,
   settingsRef,
+  settingsEvents,
 } from "../arcgisRefs";
 import {
   createDefaultPolylineAnimation,
@@ -394,11 +398,17 @@ export default function ToggleSketchTool() {
     if (!view || !editLayer || !finalLayer || !Graphic) return;
 
     if (!active) {
+      if (finalizedLayerRef.beforeSketch) return;
       const requestedTool = pendingCreationRef.current?.geometryType;
       const labelsLayer = labelsLayerRef.current!;
       labelMap.current.clear();
 
-      finalLayer.graphics.toArray().forEach((g: any) => {
+      // Other tools can save while Sketch has emptied both finalized layers.
+      const drawings = finalLayer.graphics.toArray();
+      const labels = labelsLayer.graphics.toArray();
+      finalizedLayerRef.beforeSketch = { drawings, labels };
+      settingsEvents.dispatchEvent(new Event("sketch-mode"));
+      drawings.forEach((g: any) => {
         const clonedAttributes = { ...g.attributes };
 
         if (g.geometry?.type === "polyline") {
@@ -418,7 +428,7 @@ export default function ToggleSketchTool() {
       });
       finalLayer.removeAll();
 
-      labelsLayer.graphics.toArray().forEach((lbl: __esri.Graphic) => {
+      labels.forEach((lbl: __esri.Graphic) => {
         const clone = new Graphic({
           geometry: lbl.geometry,
           symbol: lbl.symbol,
@@ -440,6 +450,7 @@ export default function ToggleSketchTool() {
           "esri/geometry/geometryEngine",
         ],
         (Sketch: any, Point: any, geometryEngine: any) => {
+          if (MapViewRef.current !== view) return;
           pointCtorRef.current = Point;
           geometryEngineRef.current = geometryEngine;
 
@@ -644,6 +655,8 @@ export default function ToggleSketchTool() {
     });
 
     editingLayerRef.current!.removeAll();
+    finalizedLayerRef.beforeSketch = null;
+    settingsEvents.dispatchEvent(new Event("sketch-mode"));
     labelMap.current.clear();
 
     emitFinalizedChange();
@@ -695,20 +708,12 @@ export default function ToggleSketchTool() {
   });
 
   return (
-    <button
+    <BuilderButton
       onClick={toggleSketch}
-      style={{
-        position: "relative",
-        zIndex: 999,
-        padding: "8px 12px",
-        backgroundColor: active ? "#e63946" : "#2a9d8f",
-        color: "#fff",
-        border: "none",
-        borderRadius: 4,
-        cursor: "pointer",
-      }}
+      icon={active ? <StopIcon /> : <EditOutlinedIcon />}
+      variant={active ? "stop" : "draw"}
     >
       {active ? "Stop Drawing" : "Start Drawing"}
-    </button>
+    </BuilderButton>
   );
 }

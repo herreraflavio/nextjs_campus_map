@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { createMap, getMapsByOwnerId } from "@/lib/mapModel";
 import { findUserByEmail, addMapToUserByEmail } from "@/lib/userModel";
+import { DEFAULT_MAP_TILE } from "@/app/types/mapTile";
 
 function toMapListItem(map: any) {
   return {
@@ -641,7 +642,7 @@ const sampleMap = [
           },
         },
       ],
-      mapTile: "https://tiles.flavioherrera.com/v12/{level}/{col}/{row}.png",
+      mapTile: DEFAULT_MAP_TILE,
       baseMap: "arcgis/light-gray",
       apiSources: [
         "https://api.ucmercedhub.com/crimelogs",

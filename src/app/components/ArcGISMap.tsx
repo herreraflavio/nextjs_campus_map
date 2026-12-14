@@ -4,6 +4,8 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import MapLocationTarget from "./map/MapLocationTarget";
 import PopupSharing from "./map/PopupSharing";
+import MapCommunity, { type CommunityPanel } from "./map/pixels/MapCommunity";
+import { normalizeMapIcons, type MapIcons } from "@/app/types/mapIcons";
 import { useApiSources } from "./map/apiSourceStore";
 import { hydrateGraphics } from "./map/hydrateGraphics";
 import type { MapLoadTrace } from "./map/mapLoadTrace";
@@ -17,6 +19,8 @@ import {
   eventsLayerRef,
   eventsStore,
   spriteLayerRef,
+  settingsEvents,
+  settingsRef,
   type CampusEvent,
   resortByZ,
 } from "./map/arcgisRefs";
@@ -46,6 +50,7 @@ import { normalizePolylineAnimation } from "@/app/types/myTypes";
  * ───────────────────────────────────── */
 
 type ArcGISMapProps = {
+  builder: boolean;
   onInitialReady?: () => void;
   onInitialError?: (error: unknown) => void;
   onSavedDataReady?: () => void;
@@ -66,6 +71,7 @@ type ArcGISMapProps = {
     } | null;
     featureLayers: FeatureLayerConfig[] | null;
     mapTile: string | null;
+    mapIcons: MapIcons;
     baseMap: string | null;
     apiSources: string[];
   };
@@ -119,6 +125,7 @@ const DEFAULT_BASEMAP = "arcgis/nova";
  * ───────────────────────────────────── */
 
 export default function ArcGISMap({
+  builder,
   polygons,
   labels,
   events,
@@ -141,8 +148,19 @@ export default function ArcGISMap({
   }, [onInitialReady, onInitialError, onSavedDataReady, loadTrace]);
   const mapDiv = useRef<HTMLDivElement>(null);
 
-  type ActiveOverlay = "calendar" | "turn" | null;
+  type ActiveOverlay = "calendar" | "turn" | CommunityPanel;
   const [activeOverlay, setActiveOverlay] = useState<ActiveOverlay>(null);
+  const [icons, setIcons] = useState(settings.mapIcons);
+  useEffect(() => {
+    const update = () => {
+      const next = normalizeMapIcons(settingsRef.current.mapIcons);
+      setIcons(next);
+      setActiveOverlay(current => (current === "calendar" && !next.calendar) ||
+        (current === "turn" && !next.directions) ? null : current);
+    };
+    settingsEvents.addEventListener("change", update);
+    return () => settingsEvents.removeEventListener("change", update);
+  }, []);
   const [viewReady, setViewReady] = useState(false);
   const [drawingsReady, setDrawingsReady] = useState(false);
   const [defaultDestinationId, setDefaultDestinationId] = useState<string | null>(null);
@@ -838,26 +856,16 @@ export default function ArcGISMap({
           });
           spriteLayerRef.current = spriteLayer;
 
-          const tileSrc = mapData.settings.mapTile;
-
-          const campusTiles =
-            tileSrc && /\/MapServer\/?$/i.test(tileSrc)
-              ? new TileLayer({
-                  url: tileSrc,
-                  id: "campus-tiles",
-                  opacity: 1,
-                })
-              : tileSrc
-                ? new WebTileLayer({
-                    urlTemplate: tileSrc,
-                    id: "campus-xyz",
-                    opacity: 1,
-                  })
-                : null;
-
-          if (campusTiles) {
-            (campusTiles as any).z = 15;
-          }
+          const createTileLayer = (url: string | null): __esri.Layer | null => {
+            if (!url) return null;
+            const layer = /\/MapServer\/?$/i.test(url)
+              ? new TileLayer({ url, id: "campus-tiles", opacity: 1 })
+              : new WebTileLayer({ urlTemplate: url, id: "campus-xyz", opacity: 1 });
+            layer.z = 15;
+            return layer;
+          };
+          let tileUrl = mapData.settings.mapTile;
+          let campusTiles = createTileLayer(tileUrl);
 
           (finalizedLayer as any).z = 30;
           (editingLayer as any).z = 40;
@@ -905,6 +913,19 @@ export default function ArcGISMap({
           trace?.mark("layers-created");
           resortByZ(map);
           (map.layers as any).on("change", () => resortByZ(map));
+
+          // Replace only the overlay so applying settings keeps the current view and drawings.
+          settingsEvents.addEventListener("change", () => {
+            const nextUrl = settingsRef.current.mapTile;
+            if (nextUrl === tileUrl) return;
+            if (campusTiles) {
+              map.remove(campusTiles);
+              campusTiles.destroy();
+            }
+            tileUrl = nextUrl;
+            campusTiles = createTileLayer(tileUrl);
+            if (campusTiles) map.add(campusTiles);
+          }, { signal: controller.signal });
 
           const createPolygonLabel = (polyG: any, savedLabelMap: globalThis.Map<string, Label>) => {
             if (polyG.geometry?.type !== "polygon") return null;
@@ -1412,8 +1433,14 @@ export default function ArcGISMap({
         <DynamicEventLoader eventSources={liveApiSources.map(source => source.url)} loadTrace={loadTrace} />
       )}
 
+      {viewReady && <MapCommunity
+        builder={builder}
+        panel={activeOverlay === "account" || activeOverlay === "pixels" ? activeOverlay : null}
+        open={setActiveOverlay}
+      />}
+
       <div style={dockWrap}>
-        <button
+        {icons.calendar && <button
           type="button"
           aria-label="Calendar filters"
           title="Calendar filters"
@@ -1425,9 +1452,9 @@ export default function ArcGISMap({
           }}
         >
           📅
-        </button>
+        </button>}
 
-        <button
+        {icons.directions && <button
           type="button"
           aria-label="Turn-by-turn directions"
           title="Turn-by-turn directions"
@@ -1435,27 +1462,26 @@ export default function ArcGISMap({
           onClick={toggleTurn}
           style={{
             ...launcherBase,
-            marginTop: 11,
             ...(activeOverlay === "turn" ? launcherActive : null),
           }}
         >
           🧭
-        </button>
+        </button>}
       </div>
 
-      <EventCalendarOverlay
+      {icons.calendar && <EventCalendarOverlay
         expanded={activeOverlay === "calendar"}
         onClose={() => setActiveOverlay(null)}
-      />
+      />}
 
-      <div
+      {icons.directions && <div
         style={{
           ...turnWrap,
           display: activeOverlay === "turn" ? "block" : "none",
           pointerEvents: activeOverlay === "turn" ? "auto" : "none",
         }}
       >
-        <TurnByTurnOverlay viewReady={viewReady} defaultDestinationId={defaultDestinationId} />
+        <TurnByTurnOverlay viewReady={viewReady} expanded={activeOverlay === "turn"} defaultDestinationId={defaultDestinationId} />
         <div style={{ position: "absolute", top: 5, right: 5, zIndex: 9999 }}>
           <button
             onClick={() => setActiveOverlay(null)}
@@ -1465,7 +1491,7 @@ export default function ArcGISMap({
             ⤫
           </button>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -1473,6 +1499,7 @@ export default function ArcGISMap({
 /* ───────── Styles ───────── */
 
 const dockWrap: CSSProperties = {
+  gap: 11,
   position: "absolute",
   top: 5,
   left: 5,

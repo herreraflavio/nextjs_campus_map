@@ -55,9 +55,9 @@ export async function createMap(mapData: {
   return newMapDoc;
 }
 
-export async function getMapById(mapId: string) {
+export async function getMapById(mapId: string, projection?: Record<string, 1>) {
   const db = (await getMongoClient()).db();
-  return db.collection("maps").findOne({ _id: new ObjectId(mapId) });
+  return db.collection("maps").findOne({ _id: new ObjectId(mapId) }, { projection });
 }
 
 export async function getMapsByUser(userId: string) {

@@ -2,6 +2,9 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
+import EventNoteOutlinedIcon from "@mui/icons-material/EventNoteOutlined";
+import BuilderButton from "../../button/BuilderButton";
 import { EventModal } from "./AddEvent";
 import { deleteEventFromStore } from "../arcgisRefs";
 import { generateExport } from "@/app/helper/saveMap";
@@ -11,26 +14,16 @@ export default function EventsDashboardManager() {
 
   return (
     <>
-      <button
+      <BuilderButton
+        icon={<EventNoteOutlinedIcon />}
+        variant="manage"
         onClick={() => setIsOpen(true)}
-        style={{
-          color: "#ffffff",
-          position: "absolute",
-          bottom: "-60px",
-          right: "calc(50% - 154px)",
-          zIndex: 999,
-          padding: "10px 14px",
-          fontWeight: 900,
-          border: "4px solid black",
-          borderRadius: "10%",
-          backgroundColor: "#005bff",
-          cursor: "pointer",
-        }}
+        aria-haspopup="dialog"
       >
         Manage Events
-      </button>
+      </BuilderButton>
 
-      {isOpen && <DashboardOverlay onClose={() => setIsOpen(false)} />}
+      {isOpen && createPortal(<DashboardOverlay onClose={() => setIsOpen(false)} />, document.body)}
     </>
   );
 }
@@ -71,6 +64,9 @@ function DashboardOverlay({ onClose }: { onClose: () => void }) {
 
   return (
     <div
+      role="dialog"
+      aria-label="Event Dashboard"
+      aria-modal="true"
       style={{
         position: "fixed",
         inset: 0,
@@ -78,7 +74,7 @@ function DashboardOverlay({ onClose }: { onClose: () => void }) {
         zIndex: 999998,
         display: "flex",
         flexDirection: "column",
-        padding: "40px",
+        padding: "clamp(16px, 4vw, 40px)",
       }}
     >
       <div
@@ -89,7 +85,7 @@ function DashboardOverlay({ onClose }: { onClose: () => void }) {
           marginBottom: "24px",
         }}
       >
-        <h1 style={{ margin: 0, fontSize: "28px" }}>Event Dashboard</h1>
+        <h1 style={{ margin: 0, fontSize: "clamp(20px, 5vw, 28px)" }}>Event Dashboard</h1>
         <button
           onClick={onClose}
           style={{
@@ -113,6 +109,7 @@ function DashboardOverlay({ onClose }: { onClose: () => void }) {
           padding: "12px",
           fontSize: "16px",
           width: "100%",
+          boxSizing: "border-box",
           maxWidth: "400px",
           marginBottom: "20px",
           borderRadius: "6px",
@@ -130,7 +127,7 @@ function DashboardOverlay({ onClose }: { onClose: () => void }) {
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 280px), 1fr))",
             gap: "24px",
           }}
         >

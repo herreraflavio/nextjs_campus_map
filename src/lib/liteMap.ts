@@ -3,6 +3,8 @@ import { normalizeMapSidebar, type MapSidebarSettings } from "@/app/types/mapSid
 import { normalizeMapPopup, type MapPopupSettings } from "@/app/types/mapPopup";
 import { isDrawingAdminVisibleInList, publicMapCategories } from "@/app/types/mapVisibility";
 import { normalizeApiSourceTabs, type ApiSourceTab } from "@/app/types/apiSources";
+import { normalizeMapTile } from "@/app/types/mapTile";
+import { normalizeMapIcons, type MapIcons } from "@/app/types/mapIcons";
 
 type SpatialReferenceLike = {
   wkid?: number;
@@ -74,6 +76,7 @@ type LiteMapDoc = {
     constraints?: any;
     featureLayers?: any[] | null;
     mapTile?: string | null;
+    mapIcons?: MapIcons;
     baseMap?: string | null;
     apiSources?: string[];
     apiSourceTabs?: ApiSourceTab[];
@@ -85,8 +88,6 @@ type LiteMapDoc = {
 
 const DEFAULT_CENTER: [number, number] = [-120.422045, 37.368169];
 const DEFAULT_ZOOM = 15;
-const DEFAULT_TILE_URL =
-  "https://tiles.flavioherrera.com/v12/{level}/{col}/{row}.png";
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -476,7 +477,8 @@ export function createLiteMapPayload(map: LiteMapDoc) {
       zoom: isFiniteNumber(map.settings?.zoom)
         ? map.settings.zoom
         : DEFAULT_ZOOM,
-      mapTile: map.settings?.mapTile ?? DEFAULT_TILE_URL,
+      mapTile: normalizeMapTile(map.settings?.mapTile),
+      mapIcons: normalizeMapIcons(map.settings?.mapIcons),
       baseMap: map.settings?.baseMap ?? null,
       apiSources: Array.isArray(map.settings?.apiSources)
         ? map.settings?.apiSources

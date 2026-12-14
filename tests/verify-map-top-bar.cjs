@@ -43,6 +43,7 @@ const logos = [
 const checked = [];
 function pass(name) { checked.push(name); console.log('PASS:', name); }
 async function mock(context) {
+  await context.route('**/api/maps/*/pixels', require('./pixel-board-fixture.cjs'));
   await context.route('**/api/auth/session', route => route.fulfill({ json: { user: { email: 'verify@example.test' }, expires: '2099-01-01' } }));
   await context.route('**/api/maps/' + id, async route => {
     if (route.request().method() === 'POST') {

@@ -9,6 +9,8 @@ import { isMapTopBarSettings, normalizeMapTopBar } from "@/app/types/mapTopBar";
 import { isMapSidebarSettings, normalizeMapSidebar } from "@/app/types/mapSidebar";
 import { isMapPopupSettings, normalizeMapPopup } from "@/app/types/mapPopup";
 import { normalizeApiSourceTabs } from "@/app/types/apiSources";
+import { normalizeMapTile } from "@/app/types/mapTile";
+import { normalizeMapIcons } from "@/app/types/mapIcons";
 import type {
   DrawingExport,
   EventPoint,
@@ -365,6 +367,8 @@ function isSaveSettings(x: any): x is SaveSettings {
     typeof x === "object" &&
     x !== null &&
     (typeof x.topBar === "undefined" || isMapTopBarSettings(x.topBar)) &&
+    (x.mapIcons === undefined || (typeof x.mapIcons?.calendar === "boolean" &&
+      typeof x.mapIcons?.directions === "boolean")) &&
     (x.sidebar === undefined || x.sidebar === null || isMapSidebarSettings(x.sidebar)) &&
     (x.popup === undefined || x.popup === null || isMapPopupSettings(x.popup)) &&
     (x.apiSourceTabs === undefined || (Array.isArray(x.apiSourceTabs) &&
@@ -553,6 +557,7 @@ export async function DELETE(
   if (result.deletedCount !== 1) {
     return NextResponse.json({ error: "Deletion failed" }, { status: 500 });
   }
+  await db.collection("mapPixelBoards").deleteOne({ _id: mapObjectId });
 
   return new Response(null, { status: 204 });
 }
@@ -690,6 +695,10 @@ export async function POST(
         categories,
         settings: {
           ...settings,
+          mapIcons: normalizeMapIcons(settings.mapIcons ?? existing.settings?.mapIcons),
+          mapTile: normalizeMapTile(
+            settings.mapTile === undefined ? existing.settings?.mapTile : settings.mapTile,
+          ),
           topBar: normalizeMapTopBar(settings.topBar ?? existing.settings?.topBar),
           sidebar: normalizeMapSidebar(settings.sidebar === undefined ? existing.settings?.sidebar : settings.sidebar),
           popup: normalizeMapPopup(settings.popup === undefined ? existing.settings?.popup : settings.popup),

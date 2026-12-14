@@ -180,6 +180,32 @@ test('a drawing activation registered first yields after hydration so pending sa
   } finally { controller.abort(); global.fetch = previous; }
 });
 
+test('toolbar saves during drawing keep finalized graphics until Stop Drawing commits the edit', async () => {
+  const { refs, save } = harness();
+  const bodies = [];
+  const previous = global.fetch;
+  global.fetch = async (_, options) => { bodies.push(JSON.parse(options.body)); return Response.json({}); };
+  try {
+    refs.finalizedLayerRef.beforeSketch = {
+      drawings: [point('original')],
+      labels: [{
+        attributes: { parentId: 'original' }, geometry: point('original').geometry,
+        symbol: { text: 'Original', font: { size: 12 } },
+      }],
+    };
+    const inProgress = save('map', 'owner@example.test', { ...settings(), mapTile: '' });
+    refs.finalizedLayerRef.beforeSketch = null;
+    refs.finalizedLayerRef.current.graphics.items.push(point('edited'));
+    const committed = save('map', 'owner@example.test', settings());
+    assert.deepEqual(await Promise.all([inProgress, committed]), [true, true]);
+    assert.deepEqual(bodies[0].polygons.map(p => p.attributes.id), ['original']);
+    assert.deepEqual(bodies[0].labels.map(l => l.attributes.parentId), ['original']);
+    assert.equal(bodies[0].settings.mapTile, '');
+    assert.deepEqual(bodies[1].polygons.map(p => p.attributes.id), ['edited']);
+    assert.deepEqual(bodies[1].labels, []);
+  } finally { global.fetch = previous; }
+});
+
 test('ready maps retain synchronous action snapshots and ordered header/category save semantics', async () => {
   const { refs, save } = harness();
   refs.finalizedLayerRef.current.graphics.items.push(point('drawing', 'First name'));

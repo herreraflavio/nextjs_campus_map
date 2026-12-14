@@ -305,6 +305,10 @@ export default function EventCalendarOverlay({
 
       // 🎯 *** ...AND CLEAN IT UP ***
       eventsLayerRef?.events?.removeEventListener("change", onLayerChange);
+      getLayer()?.graphics?.forEach((graphic: __esri.Graphic) => {
+        if (graphic.attributes) delete graphic.attributes.runtimeCalendarVisible;
+      });
+      applyEventVisibility();
     };
   }, []); // <-- This empty dependency array is correct
 

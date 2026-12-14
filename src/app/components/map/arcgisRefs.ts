@@ -125,6 +125,7 @@ export const editingLayerRef = { current: null as any };
 export const finalizedLayerRef = {
   current: null as any,
   events: new EventTarget(),
+  beforeSketch: null as { drawings: __esri.Graphic[]; labels: __esri.Graphic[] } | null,
 };
 export const labelsLayerRef = { current: null as any };
 export const eventsLayerRef = {
@@ -134,6 +135,7 @@ export const eventsLayerRef = {
 export const spriteLayerRef = { current: null as any };
 
 export function setFinalizedLayer(layer: any) {
+  finalizedLayerRef.beforeSketch = null;
   finalizedLayerRef.current = layer;
   finalizedLayerRef.events.dispatchEvent(new Event("change"));
 }

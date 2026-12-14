@@ -1,5 +1,7 @@
 "use client";
 import { useMapId } from "@/app/context/MapContext";
+import ShareOutlinedIcon from "@mui/icons-material/ShareOutlined";
+import BuilderButton from "./BuilderButton";
 
 export default function ShareMap() {
   const mapId = useMapId();
@@ -10,5 +12,5 @@ export default function ShareMap() {
     );
   };
 
-  return <button onClick={() => shareMap()}>Share Map</button>;
+  return <BuilderButton icon={<ShareOutlinedIcon />} onClick={shareMap}>Share Map</BuilderButton>;
 }

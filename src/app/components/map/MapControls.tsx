@@ -642,14 +642,16 @@ export default function MapControls({
           gap={1}
           alignItems="center"
         >
-          <Typography variant="body2" fontSize="16px" minWidth="45px">
+          <Typography component="label" htmlFor="map-tile-url" variant="body2" fontSize="16px" minWidth="45px">
             Tile URL:
           </Typography>
           <div style={{ flexGrow: "1" }}>
             <TextField
               variant="outlined"
               size="small"
-              value={mapTile}
+              id="map-tile-url"
+              placeholder="Leave blank for no overlay"
+              value={mapTile ?? ""}
               onChange={(e) => setMapTile(e.target.value)}
               sx={{
                 "& .MuiInputBase-input": {

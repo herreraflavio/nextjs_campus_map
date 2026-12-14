@@ -15,24 +15,14 @@ fs.mkdirSync(fixtureDir);
 fs.mkdirSync(output, { recursive: true });
 fs.writeFileSync(path.join(fixtureDir, 'page.tsx'), `"use client";
 import { SessionProvider } from "next-auth/react";
-import { useSearchParams, useServerInsertedHTML } from "next/navigation";
-import { useState } from "react";
-import { CacheProvider } from "@emotion/react";
-import createCache from "@emotion/cache";
+import { useSearchParams } from "next/navigation";
 import LoggedInDashboard from "@/app/components/LoggedInDashboard";
 import { MapProvider } from "@/app/context/MapContext";
 export default function VerifyLocations() {
   const query = useSearchParams();
-  const [{ cache, flush }] = useState(() => {
-    const cache = createCache({ key: "locations" }); cache.compat = true;
-    const previousInsert = cache.insert; let names: string[] = [];
-    cache.insert = (...args) => { const serialized = args[1]; if (cache.inserted[serialized.name] === undefined) names.push(serialized.name); return previousInsert(...args); };
-    return { cache, flush: () => { const result = names; names = []; return result; } };
-  });
-  useServerInsertedHTML(() => { const names = flush(); if (!names.length) return null; return <style data-emotion={cache.key + " " + names.join(" ")} dangerouslySetInnerHTML={{ __html: names.map(name => cache.inserted[name]).join("") }} />; });
   const session = { user: { email: "locations@example.test" }, expires: "2099-01-01" };
   if (query.get("iframe")) return <iframe title="Location map" src="/share/${id}?location=rF" style={{ width: "100%", height: "100vh", border: 0 }} />;
-  return <CacheProvider value={cache}><SessionProvider session={session}><MapProvider mapId="${id}"><LoggedInDashboard user={session.user} canEdit /></MapProvider></SessionProvider></CacheProvider>;
+  return <SessionProvider session={session}><MapProvider mapId="${id}"><LoggedInDashboard user={session.user} canEdit /></MapProvider></SessionProvider>;
 }`);
 const sr = { wkid: 4326, latestWkid: 4326 };
 const vertex = JSON.parse(fs.readFileSync(path.join(root, 'public/walking_vertices.json'), 'utf8')).features.find(item => String(item.id) === '462');
@@ -116,6 +106,7 @@ async function verifyTarget(surface, targetId, expectedDestination = 'Recreation
       }
       Object.defineProperty(window, 'require', { configurable: true, get: () => observe(nativeRequire), set: value => { nativeRequire = value; } });
     });
+    await context.route('**/api/maps/*/pixels', require('./pixel-board-fixture.cjs'));
     await context.route('**/api/auth/session', route => route.fulfill({ json: { user: { email: 'locations@example.test' }, expires: '2099-01-01' } }));
     await context.route('**/api/maps/' + id, route => {
       if (route.request().method() === 'POST') data = { ...data, ...route.request().postDataJSON() };

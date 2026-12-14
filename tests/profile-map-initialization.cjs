@@ -26,27 +26,18 @@ if (fs.existsSync(fixtureDir)) throw new Error('Profiling fixture already exists
 fs.mkdirSync(fixtureDir);
 fs.mkdirSync(outputDir, { recursive: true });
 fs.writeFileSync(fixtureFile, `"use client";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { SessionProvider } from "next-auth/react";
-import { CacheProvider } from "@emotion/react";
-import createCache from "@emotion/cache";
-import { useSearchParams, useServerInsertedHTML } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import LoggedInDashboard from "@/app/components/LoggedInDashboard";
 import { MapProvider } from "@/app/context/MapContext";
 import { MapViewRef, settingsRef, finalizedLayerRef } from "@/app/components/map/arcgisRefs";
 export default function ProfileMap() {
   const query = useSearchParams();
-  const [{ cache, flush }] = useState(() => {
-    const cache = createCache({ key: "initial-profile" }); cache.compat = true;
-    const previousInsert = cache.insert; let names: string[] = [];
-    cache.insert = (...args) => { const serialized = args[1]; if (cache.inserted[serialized.name] === undefined) names.push(serialized.name); return previousInsert(...args); };
-    return { cache, flush: () => { const result = names; names = []; return result; } };
-  });
-  useServerInsertedHTML(() => { const names = flush(); if (!names.length) return null; return <style data-emotion={cache.key + " " + names.join(" ")} dangerouslySetInnerHTML={{ __html: names.map(name => cache.inserted[name]).join("") }} />; });
   useEffect(() => { Object.assign(window, { verifyMapView: MapViewRef, verifySettings: settingsRef, verifyDrawings: finalizedLayerRef }); }, []);
   const session = { user: { email: "profile@example.test" }, expires: "2099-01-01" };
   if (query.get("iframe")) return <iframe title="Published map" src="/share/${mapId}" style={{ width: "100%", height: "100vh", border: 0, display: "block" }} />;
-  return <CacheProvider value={cache}><SessionProvider session={session}><MapProvider mapId="${mapId}"><LoggedInDashboard user={session.user} canEdit /></MapProvider></SessionProvider></CacheProvider>;
+  return <SessionProvider session={session}><MapProvider mapId="${mapId}"><LoggedInDashboard user={session.user} canEdit /></MapProvider></SessionProvider>;
 }`);
 
 const sr = { wkid: 4326, latestWkid: 4326 };
@@ -205,6 +196,7 @@ async function profile(surface, name, parentPage) {
       };
       requestAnimationFrame(sample);
     });
+    await context.route('**/api/maps/*/pixels', require('./pixel-board-fixture.cjs'));
     await context.route('**/api/auth/session', route => route.fulfill({ json: { user: { email: 'profile@example.test' }, expires: '2099-01-01' } }));
     await context.route('**/api/maps/' + mapId, route => route.fulfill({ json: mapData }));
     await context.route('https://initial-profile.example/**', async route => {

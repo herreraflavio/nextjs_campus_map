@@ -15,24 +15,14 @@ fs.mkdirSync(fixtureDir);
 fs.mkdirSync(output, { recursive: true });
 fs.writeFileSync(path.join(fixtureDir, 'page.tsx'), `"use client";
 import { SessionProvider } from "next-auth/react";
-import { useSearchParams, useServerInsertedHTML } from "next/navigation";
-import { useState } from "react";
-import { CacheProvider } from "@emotion/react";
-import createCache from "@emotion/cache";
+import { useSearchParams } from "next/navigation";
 import LoggedInDashboard from "@/app/components/LoggedInDashboard";
 import { MapProvider } from "@/app/context/MapContext";
 export default function VerifyLocations() {
   const query = useSearchParams();
-  const [{ cache, flush }] = useState(() => {
-    const cache = createCache({ key: "locations" }); cache.compat = true;
-    const previousInsert = cache.insert; let names: string[] = [];
-    cache.insert = (...args) => { const serialized = args[1]; if (cache.inserted[serialized.name] === undefined) names.push(serialized.name); return previousInsert(...args); };
-    return { cache, flush: () => { const result = names; names = []; return result; } };
-  });
-  useServerInsertedHTML(() => { const names = flush(); if (!names.length) return null; return <style data-emotion={cache.key + " " + names.join(" ")} dangerouslySetInnerHTML={{ __html: names.map(name => cache.inserted[name]).join("") }} />; });
   const session = { user: { email: "locations@example.test" }, expires: "2099-01-01" };
   if (query.get("iframe")) return <iframe title="Location map" src="/share/${id}?location=rF" style={{ width: "100%", height: "100vh", border: 0 }} />;
-  return <CacheProvider value={cache}><SessionProvider session={session}><MapProvider mapId="${id}"><LoggedInDashboard user={session.user} canEdit /></MapProvider></SessionProvider></CacheProvider>;
+  return <SessionProvider session={session}><MapProvider mapId="${id}"><LoggedInDashboard user={session.user} canEdit /></MapProvider></SessionProvider>;
 }`);
 const sr = { wkid: 4326, latestWkid: 4326 };
 const vertex = JSON.parse(fs.readFileSync(path.join(root, 'public/walking_vertices.json'), 'utf8')).features.find(item => String(item.id) === '462');
@@ -146,6 +136,7 @@ async function sharedEvent(surface, name, building) {
       }
       Object.defineProperty(window, 'require', { configurable: true, get: () => observe(nativeRequire), set: value => { nativeRequire = value; } });
     });
+    await context.route('**/api/maps/*/pixels', require('./pixel-board-fixture.cjs'));
     await context.route('**/api/auth/session', route => route.fulfill({ json: { user: { email: 'locations@example.test' }, expires: '2099-01-01' } }));
     await context.route('**/api/maps/' + id, route => {
       if (route.request().method() === 'POST') { posts.push(route.request().postDataJSON()); data = { ...data, ...posts.at(-1) }; }
@@ -221,17 +212,35 @@ async function sharedEvent(surface, name, building) {
     await page.goto(`${baseUrl}/api-sharing-verification-fixture?location=RF`, { waitUntil: 'domcontentloaded' });
     await verifyTarget(page, 'field');
     await page.evaluate(() => { window.initialSettingsView = window.__locationViews.at(-1); });
-    await page.getByRole('button', { name: 'Map settings', exact: true }).click();
+    const settingsButton = page.getByRole('button', { name: 'Map settings', exact: true });
+    const tileInput = page.getByLabel('Tile URL:', { exact: true });
+    const hasOverlay = surface => surface.evaluate(() =>
+      window.__locationViews.at(-1).map.layers.some(layer => ['campus-xyz', 'campus-tiles'].includes(layer.id)));
+    await settingsButton.click();
+    assert.equal(await tileInput.inputValue(), '');
+    await tileInput.fill('https://tiles.flavioherrera.com/v12/{level}/{col}/{row}.png');
+    await page.getByRole('button', { name: 'Apply All Edits', exact: true }).click();
+    await until(() => hasOverlay(page), 'tile overlay added');
+    await settingsButton.click();
+    await tileInput.fill('');
     await page.getByLabel('Tab name 2', { exact: true }).fill('Notices');
     await page.getByRole('button', { name: 'Apply All Edits', exact: true }).click();
     await page.getByRole('tab', { name: 'Notices', exact: true }).waitFor();
     await until(() => posts.some(post => post.settings.apiSourceTabs?.some(source => source.tabName === 'Notices')), 'saved source tab');
+    assert.equal(posts.at(-1).settings.mapTile, '');
+    assert.equal(await hasOverlay(page), false);
     assert.equal(await page.evaluate(() => window.initialSettingsView === window.__locationViews.at(-1)), true);
     await page.getByRole('button', { name: 'Edit Other', exact: true }).click();
     await page.getByRole('dialog', { name: 'Edit Category' }).getByRole('button', { name: 'Save', exact: true }).click();
     await until(() => posts.at(-1).settings.apiSourceTabs?.some(source => source.tabName === 'Notices'), 'unrelated saves preserve source tabs');
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.getByRole('tab', { name: 'Notices', exact: true }).waitFor();
+    await page.locator('[data-map-loading="false"]').waitFor();
+    assert.equal(await hasOverlay(page), false);
+    await settingsButton.click();
+    assert.equal(await tileInput.inputValue(), '');
+    await settingsButton.click();
+    pass('Tile URL changes apply immediately and a cleared overlay stays off after reload');
     pass('Tab-name settings apply live on the same map and survive category saves and reloads');
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -240,6 +249,7 @@ async function sharedEvent(surface, name, building) {
     const embedded = page.frames().find(frame => frame.url().includes('/share/' + id));
     await embedded.goto(eventUrl, { waitUntil: 'domcontentloaded' });
     await sharedEvent(embedded, 'Campus Showcase', 'Recreation Field');
+    assert.equal(await hasOverlay(embedded), false);
     await page.screenshot({ path: path.join(output, 'shared-api-event-mobile.png') });
     pass('Mobile iframe opens the shared event with its building and dynamic sidebar tab');
     await page.goto(`${baseUrl}/share/${id}?event=missing-record`, { waitUntil: 'domcontentloaded' });

@@ -12,17 +12,18 @@ interface PageProps {
 export default async function Page({ params }: PageProps) {
   const { id } = await params;
   const session = await auth();
-  const [map, owner] = session?.user?.email
-    ? await Promise.all([
-        getMapById(id).catch(() => null),
-        findUserByEmail(session.user.email).catch(() => null),
-      ])
-    : [null, null];
+  const [map, owner] = await Promise.all([
+    getMapById(id, { ownerId: 1, title: 1, isPrivate: 1 }).catch(() => null),
+    session?.user?.email ? findUserByEmail(session.user.email).catch(() => null) : null,
+  ]);
   const canEdit = !!map?.ownerId && !!owner?._id && String(map.ownerId) === String(owner._id);
+  const mapTitle = map && (!map.isPrivate || canEdit) && typeof map.title === "string"
+    ? map.title.trim()
+    : "";
 
   return (
     <MapProvider mapId={id}>
-      <LoggedInDashboard user={session?.user} canEdit={canEdit} />
+      <LoggedInDashboard user={session?.user} canEdit={canEdit} mapTitle={mapTitle} />
     </MapProvider>
   );
 }

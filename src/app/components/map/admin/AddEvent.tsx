@@ -2,6 +2,9 @@
 "use client";
 
 import React, { useRef, useState, useEffect } from "react";
+import { createPortal } from "react-dom";
+import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
+import BuilderButton from "../../button/BuilderButton";
 import {
   addEventToStore,
   updateEventInStore,
@@ -39,28 +42,18 @@ export default function AddEvent() {
   const [open, setOpen] = useState(false);
 
   return (
-    <div style={{ position: "relative" }}>
-      <button
+    <>
+      <BuilderButton
+        icon={<AddCircleOutlineIcon />}
+        variant="add"
         onClick={() => setOpen(true)}
-        style={{
-          color: "black",
-          position: "absolute",
-          bottom: "-60px",
-          right: "calc(100% / 2 + -1px)",
-          zIndex: 999,
-          padding: "10px 14px",
-          fontWeight: 900,
-          border: "4px solid black",
-          borderRadius: "10%",
-          backgroundColor: "orange",
-          cursor: "pointer",
-        }}
+        aria-haspopup="dialog"
       >
-        add events
-      </button>
+        Add Events
+      </BuilderButton>
 
-      {open && <EventModal onClose={() => setOpen(false)} />}
-    </div>
+      {open && createPortal(<EventModal onClose={() => setOpen(false)} />, document.body)}
+    </>
   );
 }
 
@@ -290,6 +283,7 @@ export function EventModal({
     <div
       role="dialog"
       aria-modal="true"
+      aria-label={initialEvent ? "Edit Campus Event" : "Add Campus Event"}
       style={{
         position: "fixed",
         inset: 0,
@@ -344,7 +338,7 @@ export function EventModal({
             padding: 16,
             overflow: "auto",
             display: "grid",
-            gridTemplateColumns: "1fr 1fr",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))",
             gap: 16,
           }}
         >
@@ -410,18 +404,17 @@ export function EventModal({
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "1fr 1fr",
+                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 146px), 1fr))",
                 gap: 10,
               }}
             >
               <DateInput label="Date" value={dateStr} onChange={setDateStr} />
-              <div />
             </div>
 
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "1fr 1fr",
+                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 146px), 1fr))",
                 gap: 10,
               }}
             >

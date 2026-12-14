@@ -128,10 +128,12 @@ function dijkstra(
 /** ========= Component ========= */
 export default function TurnByTurnOverlay({
   viewReady,
+  expanded,
   viewToken = 0,
   defaultDestinationId = null,
 }: {
   viewReady: boolean;
+  expanded: boolean;
   viewToken?: number;
   defaultDestinationId?: string | null;
 }) {
@@ -347,6 +349,13 @@ export default function TurnByTurnOverlay({
       clickHandleRef.current = null;
     }) as any;
   };
+
+  React.useEffect(() => {
+    if (expanded) return;
+    clickHandleRef.current?.remove?.();
+    clickHandleRef.current = null;
+    setClickMode("none");
+  }, [expanded]);
 
   /** Clear route graphics + directions */
   const clearGraphics = React.useCallback(() => {

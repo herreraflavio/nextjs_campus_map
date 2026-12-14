@@ -184,6 +184,7 @@ export interface EventPoint {
 }
 
 export interface ExportBodySettingsForRef {
+  mapIcons?: import("./mapIcons").MapIcons;
   apiSourceTabs?: import("./apiSources").ApiSourceTab[];
   topBar?: import("./mapTopBar").MapTopBarSettings;
   sidebar?: import("./mapSidebar").MapSidebarSettings | null;
@@ -203,6 +204,7 @@ export interface ExportBodySettingsForRef {
 }
 
 export interface SaveSettings {
+  mapIcons?: import("./mapIcons").MapIcons;
   apiSourceTabs?: import("./apiSources").ApiSourceTab[];
   topBar?: import("./mapTopBar").MapTopBarSettings;
   sidebar?: import("./mapSidebar").MapSidebarSettings | null;

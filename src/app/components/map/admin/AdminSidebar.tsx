@@ -5,7 +5,6 @@ import { Box } from "@mui/material";
 
 import EditPanel from "./EditPanel";
 import CategoryCreatePanel from "./CategoryCreatePanel";
-import MapSettingsPanel from "./MapSettingsPanel";
 import {
   MapSidebarButton,
   type MapSidebarGraphic,
@@ -18,7 +17,7 @@ import {
 } from "../sidebar/useMapDrawings";
 import { ROOT_CATEGORY_ID } from "../categories/categoryStore";
 
-export default function AdminSidebar({ canEdit = false }: { canEdit?: boolean }) {
+export default function AdminSidebar() {
   const drawings = useFinalizedDrawings();
   const [activeCategoryId, setActiveCategoryId] = useState(ROOT_CATEGORY_ID);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -37,8 +36,6 @@ export default function AdminSidebar({ canEdit = false }: { canEdit?: boolean })
 
   return (
     <Box sx={{ height: "100%", overflowY: "auto", p: 2 }}>
-      <MapSettingsPanel canEdit={canEdit} />
-
       <Suspense fallback={<MapLoadingSkeleton section="sidebar" />}><MapSidebarTabs
         drawings={drawings}
         onGoTo={goToDrawing}

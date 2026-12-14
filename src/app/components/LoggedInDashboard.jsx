@@ -11,9 +11,7 @@ import {
   IconButton,
   Menu,
   MenuItem,
-  Typography,
   Box,
-  Button,
 } from "@mui/material";
 import AccountCircleIcon from "@mui/icons-material/AccountCircle";
 
@@ -24,12 +22,16 @@ import AdminSidebar from "./map/admin/AdminSidebar";
 import ArcGISWrapper from "@/app/components/ArcGISWrapper";
 import AddEvent from "./map/admin/AddEvent";
 import EventsDashboard from "./map/admin/EventsDashboard";
+import MapSettingsPanel from "./map/admin/MapSettingsPanel";
 import MapShell from "./map/MapShell";
+import { useMapId } from "@/app/context/MapContext";
+import BuilderStyles from "./BuilderStyles";
+import styles from "./BuilderToolbar.module.css";
 
 /** Memoize map wrapper so header/menu state changes don't cause map rerenders */
 const MemoArcGISWrapper = React.memo(ArcGISWrapper);
 
-function DashboardHeader({ email }) {
+function DashboardHeader({ email, canEdit, mapTitle }) {
   const router = useRouter();
   const [anchorEl, setAnchorEl] = useState(null);
 
@@ -51,26 +53,23 @@ function DashboardHeader({ email }) {
   }, [router]);
 
   return (
-    <AppBar position="static" sx={{ backgroundColor: "#ffffffff" }}>
-      <Toolbar>
-        <Button
-          component={Link}
-          href="/"
-          color="inherit"
-          sx={{ fontSize: 18, textTransform: "none", gap: 1 }}
-        >
-          <img src="/branding/logo3.png" alt="Home" style={{ height: 36 }} />
-        </Button>
+    <AppBar position="static" color="inherit" elevation={0} aria-label="Map builder">
+      <Toolbar disableGutters className={styles.toolbar}>
+        <Link href="/" className={styles.home}>
+          <img src="/branding/logo3.png" alt="Home" />
+        </Link>
 
-        <Typography component="div" variant="h6" sx={{ flexGrow: 1 }}>
-          <Box sx={{ p: 2, display: "flex", justifyContent: "center", gap: 2 }}>
-            <SaveMap />
-            <ShareMap />
-            <SketchTool />
-          </Box>
-        </Typography>
+        <div className={styles.actions} role="group" aria-label="Map tools">
+          <SaveMap />
+          <ShareMap />
+          <SketchTool />
+          <MapSettingsPanel canEdit={canEdit} />
+          <AddEvent />
+          <EventsDashboard />
+        </div>
 
-        <IconButton color="inherit" onClick={onMenuOpen} size="large">
+        <h1 className={styles.title} title={mapTitle}>{mapTitle || "Untitled map"}</h1>
+        <IconButton aria-label="Account menu" onClick={onMenuOpen} size="small">
           <AccountCircleIcon />
         </IconButton>
 
@@ -109,10 +108,15 @@ function DashboardHeader({ email }) {
   );
 }
 
-export default function LoggedInDashboard({ user, canEdit = false }) {
+export default function LoggedInDashboard(props) {
+  return <BuilderStyles><MapBuilder {...props} /></BuilderStyles>;
+}
+
+function MapBuilder({ user, canEdit = false, mapTitle = "" }) {
+  const mapId = useMapId();
   return (
     <Box sx={{ display: "flex", flexDirection: "column", height: "100vh" }}>
-      <DashboardHeader email={user?.email} />
+      <DashboardHeader key={mapId} email={user?.email} canEdit={canEdit} mapTitle={mapTitle} />
       <MapShell canEdit={canEdit}>
         <Box
           data-map-body
@@ -140,7 +144,7 @@ export default function LoggedInDashboard({ user, canEdit = false }) {
               },
             }}
           >
-            <AdminSidebar canEdit={canEdit} />
+            <AdminSidebar />
           </Box>
 
           <Box
@@ -156,13 +160,6 @@ export default function LoggedInDashboard({ user, canEdit = false }) {
               flexDirection: "column",
             }}
           >
-            <div style={{ position: "relative" }}>
-              <AddEvent />
-            </div>
-            <div style={{ position: "relative" }}>
-              <EventsDashboard />
-            </div>
-
             <div style={{ position: "relative", flex: 1, minHeight: 0 }}>
               <MemoArcGISWrapper includeAdminHiddenCategories />
 

@@ -30,6 +30,8 @@ import { normalizePolylineAnimation } from "@/app/types/myTypes";
 import { createMapLoadTrace, type MapLoadTrace } from "./map/mapLoadTrace";
 import { beginMapHydration } from "./map/mapHydration";
 import { normalizeApiSourceTabs, type ApiSourceTab } from "@/app/types/apiSources";
+import { normalizeMapTile } from "@/app/types/mapTile";
+import { normalizeMapIcons, type MapIcons } from "@/app/types/mapIcons";
 import { markApiSourcesLoaded, markMapConfigurationFailed, resetApiSourceStatuses } from "./map/apiSourceStore";
 import MapLoadingSkeleton from "./map/MapLoadingSkeleton";
 
@@ -100,6 +102,7 @@ type ArcGISMapPayload = {
     } | null;
     featureLayers: FeatureLayerConfig[] | null;
     mapTile: string | null;
+    mapIcons: MapIcons;
     baseMap: string | null;
     apiSources: string[];
     apiSourceTabs?: ApiSourceTab[];
@@ -123,8 +126,6 @@ const DEFAULT_CENTER: ArcGISMapPayload["settings"]["center"] = [
 ];
 const DEFAULT_ZOOM = 15;
 const NO_CONSTRAINTS: ArcGISMapPayload["settings"]["constraints"] = null;
-const DEFAULT_TILELAYER =
-  "https://tiles.flavioherrera.com/v12/{level}/{col}/{row}.png";
 const DEFAULT_BASEMAP = "arcgis/nova";
 const DEFAULT_APISOURCES: string[] = [];
 const MAP_DATA_FETCH_RETRY_DELAYS_MS = [300, 900, 1800];
@@ -506,11 +507,6 @@ export default function ArcGISWrapper({
             ? rawS.constraints
             : NO_CONSTRAINTS;
 
-        const mapTile =
-          typeof rawS.mapTile === "string" && rawS.mapTile.trim().length > 0
-            ? rawS.mapTile
-            : DEFAULT_TILELAYER;
-
         const baseMap =
           typeof rawS.baseMap === "string" && rawS.baseMap.trim().length > 0
             ? rawS.baseMap
@@ -534,7 +530,8 @@ export default function ArcGISWrapper({
           center,
           constraints,
           featureLayers: rawS.featureLayers ?? null,
-          mapTile,
+          mapTile: normalizeMapTile(rawS.mapTile),
+          mapIcons: normalizeMapIcons(rawS.mapIcons),
           baseMap,
           apiSources,
           apiSourceTabs: normalizeApiSourceTabs(apiSources, rawS.apiSourceTabs),
@@ -550,6 +547,7 @@ export default function ArcGISWrapper({
           settingsRef.current.featureLayers = settings.featureLayers ?? null;
           settingsRef.current.constraints = settings.constraints;
           settingsRef.current.mapTile = settings.mapTile;
+          settingsRef.current.mapIcons = settings.mapIcons;
           settingsRef.current.baseMap = settings.baseMap;
           settingsRef.current.apiSources = settings.apiSources;
           settingsRef.current.apiSourceTabs = settings.apiSourceTabs;
@@ -625,6 +623,7 @@ export default function ArcGISWrapper({
         {mapData && (
           <ArcGISMap
             {...mapData}
+            builder={includeAdminHiddenCategories}
             onInitialReady={onInitialReady}
             onInitialError={onInitialError}
             onSavedDataReady={onSavedDataReady}
