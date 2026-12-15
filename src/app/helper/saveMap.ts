@@ -4,6 +4,7 @@ import {
   labelsLayerRef,
   eventsLayerRef,
   eventsStore,
+  deleteEventFromStore,
   settingsRef,
 } from "@/app/components/map/arcgisRefs";
 import { getCategories } from "@/app/components/map/categories/categoryStore";
@@ -15,7 +16,7 @@ import {
 import { normalizeMapTopBar, type MapTopBarSettings } from "@/app/types/mapTopBar";
 import { normalizeMapSidebar, type MapSidebarSettings } from "@/app/types/mapSidebar";
 import { normalizeMapPopup, type MapPopupSettings } from "@/app/types/mapPopup";
-import { normalizeApiSourceTabs } from "@/app/types/apiSources";
+import { isUserEvent, normalizeApiSourceTabs } from "@/app/types/apiSources";
 import type {
   DrawingExport,
   EventPoint,
@@ -40,15 +41,6 @@ import {
  * If you also want to restrict STORE events, set this to true.
  */
 const FILTER_STORE_EVENTS = false;
-
-const isTrue = (v: unknown): boolean => {
-  if (v === true || v === 1) return true;
-  if (typeof v === "string") {
-    const s = v.trim().toLowerCase();
-    return s === "true" || s === "1" || s === "yes";
-  }
-  return false;
-};
 
 function webMercatorToGeographic(
   x: number,
@@ -255,16 +247,7 @@ function serializeDrawing(g: any, index: number): DrawingExport | null {
   };
 }
 
-export function generateExport(): {
-  polygons: DrawingExport[];
-  labels: Label[];
-  events: EventPoint[];
-  categories: MapCategory[];
-} {
-  const beforeSketch = finalizedLayerRef.beforeSketch;
-  const drawings = beforeSketch?.drawings ?? finalizedLayerRef.current?.graphics?.items ?? [];
-  const labelGraphics = beforeSketch?.labels ?? labelsLayerRef.current?.graphics?.items ?? [];
-
+export function exportMapEvents(): EventPoint[] {
   const events: EventPoint[] = [];
   const processedIds = new Set<string>();
 
@@ -272,11 +255,7 @@ export function generateExport(): {
   if (eventsLayer?.graphics?.items) {
     const rawItems = eventsLayer.graphics.items as any[];
 
-    const layerUserItems = rawItems.filter((graphic: any) => {
-      const a = graphic?.attributes ?? {};
-      const keep = isTrue(a.fromUser);
-      return keep;
-    });
+    const layerUserItems = rawItems.filter(graphic => isUserEvent(graphic?.attributes));
 
     layerUserItems.forEach((graphic: any) => {
       const a = graphic.attributes || {};
@@ -327,7 +306,7 @@ export function generateExport(): {
 
   if (eventsStore?.items && Array.isArray(eventsStore.items)) {
     eventsStore.items.forEach((ev: any) => {
-      const normalizedFromUser = isTrue(ev.fromUser);
+      const normalizedFromUser = isUserEvent(ev);
       const keep = FILTER_STORE_EVENTS ? normalizedFromUser : true;
 
       if (!keep) return;
@@ -375,6 +354,19 @@ export function generateExport(): {
     });
   }
 
+  return events;
+}
+
+export function generateExport(): {
+  polygons: DrawingExport[];
+  labels: Label[];
+  events: EventPoint[];
+  categories: MapCategory[];
+} {
+  const beforeSketch = finalizedLayerRef.beforeSketch;
+  const drawings = beforeSketch?.drawings ?? finalizedLayerRef.current?.graphics?.items ?? [];
+  const labelGraphics = beforeSketch?.labels ?? labelsLayerRef.current?.graphics?.items ?? [];
+  const events = exportMapEvents();
   const polygons: DrawingExport[] = (drawings as any[])
     .map((g: any, index: number) => serializeDrawing(g, index))
     .filter((d): d is DrawingExport => d !== null);
@@ -421,11 +413,51 @@ export function generateExport(): {
 // Serialize saves per map so slower earlier writes cannot overwrite newer edits.
 type SaveQueue = {
   tail: Promise<boolean>;
+  deletedEvents: Set<string>;
   topBar: MapTopBarSettings | null;
   sidebar: MapSidebarSettings | null | undefined;
   popup: MapPopupSettings | null | undefined;
 };
 const pendingSaves = new Map<string, SaveQueue>();
+
+function enqueueMapWrite(mapId: string, write: (queue: SaveQueue) => Promise<boolean>) {
+  const ready = getMapHydrationStatus(mapId) === "ready";
+  const queue: SaveQueue = pendingSaves.get(mapId) ?? {
+    tail: Promise.resolve(true),
+    deletedEvents: new Set(),
+    topBar: ready ? normalizeMapTopBar(settingsRef.current.topBar) : null,
+    sidebar: ready ? normalizeMapSidebar(settingsRef.current.sidebar) : undefined,
+    popup: ready ? normalizeMapPopup(settingsRef.current.popup) : undefined,
+  };
+  const save = queue.tail.then(() => write(queue)).catch(error => {
+    console.error("Error saving map:", error);
+    return false;
+  });
+  queue.tail = save;
+  pendingSaves.set(mapId, queue);
+  void save.then(() => {
+    if (pendingSaves.get(mapId)?.tail === save) pendingSaves.delete(mapId);
+  });
+  return save;
+}
+
+export function deleteSavedEvent(mapId: string, eventId: string): Promise<boolean> {
+  const isCurrent = captureMapHydrationGuard(mapId);
+  if (!isCurrent() || !eventId.trim()) return Promise.resolve(false);
+  return enqueueMapWrite(mapId, async queue => {
+    if (!isCurrent()) return false;
+    const response = await fetch(`/api/maps/${mapId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deleteEventId: eventId }),
+    });
+    if (!response.ok) return false;
+    // Saves queued while this request was pending still hold the old event.
+    queue.deletedEvents.add(eventId);
+    if (isCurrent()) deleteEventFromStore(eventId);
+    return true;
+  });
+}
 
 export function saveMapToServer(
   mapId: string,
@@ -457,13 +489,7 @@ export function saveMapToServer(
   // A deferred save must keep the settings from its own editing action, even
   // when shared settings refs subsequently hydrate or switch to another map.
   const saveSettings = hydrationStatus === "pending" ? cloneJsonValue(settings) : settings;
-  const queue: SaveQueue = pendingSaves.get(mapId) ?? {
-    tail: Promise.resolve(true),
-    topBar: hydrationStatus === "ready" ? normalizeMapTopBar(settingsRef.current.topBar) : null,
-    sidebar: hydrationStatus === "ready" ? normalizeMapSidebar(settingsRef.current.sidebar) : undefined,
-    popup: hydrationStatus === "ready" ? normalizeMapPopup(settingsRef.current.popup) : undefined,
-  };
-  const save = queue.tail.then(async () => {
+  return enqueueMapWrite(mapId, async queue => {
     const exported = await graphics;
     if (!exported) return false;
     const { polygons, labels, events, categories } = exported;
@@ -471,7 +497,8 @@ export function saveMapToServer(
     if (queue.sidebar === undefined) queue.sidebar = exported.sidebar;
     if (queue.popup === undefined) queue.popup = exported.popup;
     const payload: MapSaveBody = {
-      userEmail, polygons, labels, events, categories,
+      userEmail, polygons, labels, categories,
+      events: events.filter(event => !queue.deletedEvents.has(event.attributes.id)),
       settings: {
         ...saveSettings,
         // Resolve committed settings when the queued save runs. Popup drafts
@@ -482,27 +509,16 @@ export function saveMapToServer(
         apiSourceTabs: saveSettings.apiSourceTabs ?? exported.apiSourceTabs,
       },
     };
-    try {
-      const res = await fetch(`/api/maps/${mapId}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) throw new Error(`Save failed (${res.status})`);
-      // Commit before releasing queued saves that need the latest appearance.
-      queue.topBar = payload.settings.topBar!;
-      queue.sidebar = payload.settings.sidebar ?? null;
-      queue.popup = payload.settings.popup ?? null;
-      return true;
-    } catch (err) {
-      console.error("❌ Error saving map:", err);
-      return false;
-    }
+    const res = await fetch(`/api/maps/${mapId}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(`Save failed (${res.status})`);
+    // Commit before releasing queued saves that need the latest appearance.
+    queue.topBar = payload.settings.topBar!;
+    queue.sidebar = payload.settings.sidebar ?? null;
+    queue.popup = payload.settings.popup ?? null;
+    return true;
   });
-  queue.tail = save;
-  pendingSaves.set(mapId, queue);
-  void save.then(() => {
-    if (pendingSaves.get(mapId)?.tail === save) pendingSaves.delete(mapId);
-  });
-  return save;
 }

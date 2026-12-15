@@ -24,3 +24,10 @@ export function apiSourceId(url: string): string {
 export function eventKey(attributes: { id?: unknown; sourceUrl?: string }): string {
   return JSON.stringify([attributes.sourceUrl || "", String(attributes.id ?? "")]);
 }
+
+// Older saved events used strings or numbers for the fromUser flag.
+export function isUserEvent(attributes?: { fromUser?: unknown; sourceUrl?: string }): boolean {
+  if (!attributes || attributes.sourceUrl) return false;
+  const flag = attributes.fromUser;
+  return flag === true || flag === 1 || (typeof flag === "string" && /^(true|1|yes)$/i.test(flag.trim()));
+}

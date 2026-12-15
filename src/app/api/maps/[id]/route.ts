@@ -1,5 +1,5 @@
 //src/app/api/maps/[id]/route.ts
-import { ObjectId, MongoClient, Document, WithId } from "mongodb";
+import { ObjectId, MongoClient, WithId } from "mongodb";
 import type { Session } from "next-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
@@ -8,7 +8,7 @@ import { findUserByEmail, User } from "@/lib/userModel";
 import { isMapTopBarSettings, normalizeMapTopBar } from "@/app/types/mapTopBar";
 import { isMapSidebarSettings, normalizeMapSidebar } from "@/app/types/mapSidebar";
 import { isMapPopupSettings, normalizeMapPopup } from "@/app/types/mapPopup";
-import { normalizeApiSourceTabs } from "@/app/types/apiSources";
+import { isUserEvent, normalizeApiSourceTabs } from "@/app/types/apiSources";
 import { normalizeMapTile } from "@/app/types/mapTile";
 import { validPlacement } from "@/app/types/mapLabel";
 import { normalizeMapIcons } from "@/app/types/mapIcons";
@@ -30,7 +30,7 @@ import type {
   DirectionalSpriteFrames,
 } from "@/app/types/myTypes";
 
-export interface MapDoc extends Document {
+export interface MapDoc {
   _id: ObjectId;
   ownerId: ObjectId;
   title: string;
@@ -423,17 +423,14 @@ function isMapSaveBody(x: any): x is MapSaveBody {
   );
 }
 
-interface PatchBody {
-  isPrivate: boolean;
-}
+type PatchBody = { isPrivate: boolean } | { deleteEventId: string };
 
 function isPatchBody(x: unknown): x is PatchBody {
-  return (
-    typeof x === "object" &&
-    x !== null &&
-    "isPrivate" in x &&
-    typeof (x as any).isPrivate === "boolean"
-  );
+  if (!x || typeof x !== "object") return false;
+  if ("deleteEventId" in x) {
+    return !("isPrivate" in x) && typeof x.deleteEventId === "string" && x.deleteEventId.trim().length > 0;
+  }
+  return "isPrivate" in x && typeof x.isPrivate === "boolean";
 }
 
 export async function PATCH(
@@ -455,12 +452,10 @@ export async function PATCH(
 
   if (!isPatchBody(rawBody)) {
     return NextResponse.json(
-      { error: "`isPrivate` must be boolean" },
+      { error: "Provide a boolean isPrivate or a nonempty deleteEventId." },
       { status: 400 },
     );
   }
-
-  const { isPrivate } = rawBody;
 
   let session: Session | null;
   try {
@@ -491,14 +486,29 @@ export async function PATCH(
   const db = mongo.db("campusmap");
   const maps = db.collection<MapDoc>("maps");
 
-  const existing = await maps.findOne({ _id: mapObjectId });
+  const existing = await maps.findOne({ _id: mapObjectId }, { projection: { ownerId: 1, events: 1 } });
   if (!existing) {
     return NextResponse.json({ error: "Map not found" }, { status: 404 });
   }
-  if (!existing.ownerId.equals(user._id)) {
+  if (!ownsMap(existing.ownerId, user._id)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  if ("deleteEventId" in rawBody) {
+    // A retry after a lost response is safe. Do not rewrite unrelated map
+    // data or remove a feed item that happens to share this event's ID.
+    const id = rawBody.deleteEventId;
+    const event = existing.events?.find(e => e.attributes?.id === id && isUserEvent(e.attributes));
+    if (!event) return new NextResponse(null, { status: 204 });
+    const result = await maps.updateOne(
+      { _id: mapObjectId, ownerId: user._id, events: { $elemMatch: { attributes: event.attributes } } },
+      { $pull: { events: { attributes: event.attributes } }, $set: { updatedAt: new Date() } },
+    );
+    if (!result.matchedCount) return NextResponse.json({ error: "Event changed. Refresh the map." }, { status: 409 });
+    return new NextResponse(null, { status: 204 });
+  }
+
+  const { isPrivate } = rawBody;
   const result = (await maps.findOneAndUpdate(
     { _id: mapObjectId, ownerId: user._id },
     { $set: { isPrivate, updatedAt: new Date() } },

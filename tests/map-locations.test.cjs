@@ -231,6 +231,43 @@ test('map API validates visibility flags and label placement and retains both on
   assert.equal((await post({ ...body, polygons: [drawing('pin', 'Pinned', 'cat', { alwaysVisible: 'true' })] })).status, 400);
 });
 
+test('only the map owner can remove a saved event and the deletion never replaces other map data', async () => {
+  const ownerId = new ObjectId(), mapId = new ObjectId();
+  const manual = { attributes: { id: '123', event_name: 'Workshop', fromUser: true } };
+  const feed = { attributes: { id: '123', event_name: 'Feed', fromUser: false, sourceUrl: 'https://feed.example' } };
+  const map = { ownerId, events: [feed, manual] };
+  let user;
+  const writes = [];
+  const collection = {
+    findOne: async () => map,
+    updateOne: async (filter, update) => { writes.push({ filter, update }); return { matchedCount: 1 }; },
+  };
+  const route = loader({
+    '@/lib/auth': { auth: async () => user ? { user: { email: 'test@example.test' } } : null },
+    '@/lib/mongodb': { getMongoClient: async () => ({ db: () => ({ collection: () => collection }) }) },
+    '@/lib/userModel': { findUserByEmail: async () => user },
+  })('src/app/api/maps/[id]/route.ts');
+  const remove = (body = { deleteEventId: '123' }) => route.PATCH(
+    new Request('http://localhost/api/maps/' + mapId, { method: 'PATCH', body: JSON.stringify(body) }),
+    { params: Promise.resolve({ id: String(mapId) }) });
+  assert.equal((await remove()).status, 401);
+  user = { _id: new ObjectId() };
+  assert.equal((await remove()).status, 403);
+  user = { _id: ownerId };
+  assert.equal((await remove({ deleteEventId: ' ' })).status, 400);
+  assert.equal((await remove({ deleteEventId: '123', isPrivate: false })).status, 400);
+  assert.equal(writes.length, 0);
+  assert.equal((await remove()).status, 204);
+  const [{ filter, update }] = writes;
+  assert.deepEqual(filter._id, mapId);
+  assert.deepEqual(filter.ownerId, ownerId);
+  assert.deepEqual(update.$pull.events, { attributes: manual.attributes });
+  assert.deepEqual(Object.keys(update.$set), ['updatedAt']);
+  map.events = [feed];
+  assert.equal((await remove()).status, 204);
+  assert.equal(writes.length, 1, 'retries leave the feed alone');
+});
+
 test('cancelled URL navigation cannot reopen a stale popup after the map or location changes', async () => {
   const previous = global.window;
   const frames = [];

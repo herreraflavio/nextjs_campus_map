@@ -25,9 +25,9 @@ const point = (id, name = id) => ({
 });
 const settings = () => ({ zoom: 15, center: [-120, 37], constraints: null, featureLayers: [] });
 
-function harness() {
+function harness(useEventStore = false) {
   const hydration = load('src/app/components/map/mapHydration.ts');
-  const refs = {
+  const refs = useEventStore ? load('src/app/components/map/arcgisRefs.ts') : {
     finalizedLayerRef: { current: { graphics: { items: [] } } },
     labelsLayerRef: { current: { graphics: { items: [] } } },
     eventsLayerRef: { current: { graphics: { items: [] } } },
@@ -42,8 +42,70 @@ function harness() {
     '@/app/types/mapTopBar': load('src/app/types/mapTopBar.ts'),
     '@/app/types/myTypes': load('src/app/types/myTypes.ts'),
   });
-  return { hydration, refs, categories, save: save.saveMapToServer };
+  return { hydration, refs, categories, save: save.saveMapToServer, remove: save.deleteSavedEvent, events: save.exportMapEvents };
 }
+
+test('deleting a saved event waits for earlier saves and keeps later autosaves from restoring it', async t => {
+  const { refs, save, remove, events } = harness(true);
+  const manual = { id: 'concert', event_name: 'Concert', fromUser: true };
+  const feed = { ...manual, sourceUrl: 'https://feed.example', fromUser: false };
+  const other = { ...manual, id: 'other' };
+  const items = [feed, manual, other].map(attributes => ({ attributes, geometry: { x: -120, y: 37 } }));
+  const [external, selected, remaining] = items;
+  refs.eventsLayerRef.current = { graphics: { items, find: fn => items.find(fn) },
+    remove: graphic => items.splice(items.indexOf(graphic), 1) };
+  refs.eventsStore.items.push(manual);
+  const writes = [];
+  let finishSave, finishDelete;
+  t.mock.method(global, 'fetch', async (url, { method, body }) => {
+    assert.equal(url, '/api/maps/map');
+    writes.push({ method, body: JSON.parse(body) });
+    if (writes.length === 1) await new Promise(resolve => { finishSave = resolve; });
+    if (method === 'PATCH') await new Promise(resolve => { finishDelete = resolve; });
+    return new Response(null, { status: 204 });
+  });
+  const first = save('map', 'owner@example.test', settings());
+  const deleting = remove('map', manual.id);
+  await flush();
+  assert.deepEqual(writes.map(w => w.method), ['POST']);
+  finishSave();
+  await flush();
+  assert.deepEqual(writes[1], { method: 'PATCH', body: { deleteEventId: manual.id } });
+  assert.ok(items.includes(selected));
+  const last = save('map', 'owner@example.test', settings());
+  finishDelete();
+  assert.deepEqual(await Promise.all([first, deleting, last]), [true, true, true]);
+  assert.deepEqual(writes[0].body.events.map(e => e.attributes.id), ['concert', 'other']);
+  assert.deepEqual(writes[2].body.events.map(e => e.attributes.id), ['other']);
+  assert.deepEqual(refs.eventsStore.items, []);
+  assert.deepEqual(items, [external, remaining]);
+  assert.deepEqual(events().map(e => e.attributes.id), ['other']);
+});
+
+test('failed or interrupted event deletion does not remove the local card or touch another map', async t => {
+  const { refs, hydration, remove, events } = harness(true);
+  const event = { id: 'last', event_name: 'Workshop', fromUser: true, geometry: { x: -120, y: 37 } };
+  refs.eventsStore.items.push(event);
+  const loading = hydration.beginMapHydration('map');
+  const request = t.mock.method(global, 'fetch', async () => new Response(null, { status: 403 }));
+  assert.equal(await remove('map', event.id), false);
+  assert.equal(request.mock.callCount(), 0);
+  loading.complete();
+  assert.equal(await remove('map', event.id), false);
+  assert.equal(events().length, 1);
+  assert.equal(request.mock.callCount(), 1);
+  let done;
+  request.mock.mockImplementation(() => new Promise(resolve => { done = resolve; }));
+  const pending = remove('map', event.id);
+  await flush();
+  hydration.beginMapHydration('next').complete();
+  done(new Response(null, { status: 204 }));
+  await pending;
+  assert.equal(events().length, 1);
+  request.mock.mockImplementation(async () => new Response(null, { status: 204 }));
+  assert.equal(await remove('next', event.id), true);
+  assert.deepEqual(events(), []);
+});
 
 test('saved-data hydration waits for completion, without any tile or feed dependency', async () => {
   const h = load('src/app/components/map/mapHydration.ts');

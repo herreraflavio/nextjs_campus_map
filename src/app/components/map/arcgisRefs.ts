@@ -1,4 +1,5 @@
 //arcgisRefs.ts
+import { isUserEvent } from "@/app/types/apiSources";
 import type {
   DrawingExport,
   ExportBodySettingsForRef,
@@ -107,18 +108,15 @@ export function updateEventInStore(updatedEv: CampusEvent) {
 }
 
 export function deleteEventFromStore(id: string) {
-  eventsStore.items = eventsStore.items.filter((item) => item.id !== id);
-  eventsStore.events.dispatchEvent(
-    new CustomEvent("removed", { detail: { id } }),
-  );
-
-  const layer = eventsLayerRef.current as any;
-  if (layer?.graphics) {
-    const graphic = layer.graphics.find((g: any) => g.attributes?.id === id);
-    if (graphic) {
-      layer.remove(graphic);
-    }
+  eventsStore.items = eventsStore.items.filter(item => item.id !== id || !isUserEvent(item));
+  const layer = eventsLayerRef.current as __esri.GraphicsLayer | null;
+  const graphic = layer?.graphics.find(g => g.attributes?.id === id && isUserEvent(g.attributes));
+  if (layer && graphic) {
+    const view = MapViewRef.current;
+    if (view?.popup?.selectedFeature === graphic) view.closePopup();
+    layer.remove(graphic);
   }
+  eventsStore.events.dispatchEvent(new CustomEvent("removed", { detail: { id } }));
 }
 
 export const editingLayerRef = { current: null as any };

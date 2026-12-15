@@ -6,10 +6,17 @@ import { createPortal } from "react-dom";
 import EventNoteOutlinedIcon from "@mui/icons-material/EventNoteOutlined";
 import BuilderButton from "../../button/BuilderButton";
 import { EventModal } from "./AddEvent";
-import { deleteEventFromStore } from "../arcgisRefs";
-import { generateExport } from "@/app/helper/saveMap";
+import { useMapId } from "@/app/context/MapContext";
+import { deleteSavedEvent, exportMapEvents } from "@/app/helper/saveMap";
+import { waitForMapHydration } from "../mapHydration";
 
-export default function EventsDashboardManager() {
+function savedEvents() {
+  return exportMapEvents().map(({ attributes, geometry }) => ({ ...attributes, geometry }));
+}
+
+type ManagedEvent = ReturnType<typeof savedEvents>[number];
+
+export default function EventsDashboardManager({ canEdit }: { canEdit: boolean }) {
   const [isOpen, setIsOpen] = useState(false);
 
   return (
@@ -23,36 +30,39 @@ export default function EventsDashboardManager() {
         Manage Events
       </BuilderButton>
 
-      {isOpen && createPortal(<DashboardOverlay onClose={() => setIsOpen(false)} />, document.body)}
+      {isOpen && createPortal(<DashboardOverlay canEdit={canEdit} onClose={() => setIsOpen(false)} />, document.body)}
     </>
   );
 }
 
-function DashboardOverlay({ onClose }: { onClose: () => void }) {
-  const [events, setEvents] = useState<any[]>([]);
+function DashboardOverlay({ canEdit, onClose }: { canEdit: boolean; onClose: () => void }) {
+  const mapId = useMapId();
+  const [events, setEvents] = useState<ManagedEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [error, setError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [editingEvent, setEditingEvent] = useState<any | null>(null);
-
-  // Load all events currently on the map/store
-  const loadEvents = () => {
-    const { events: mapEvents } = generateExport();
-    // Re-map the exported format back to a flat structure for the UI
-    const flatEvents = mapEvents.map((e) => ({
-      ...e.attributes,
-      geometry: e.geometry,
-    }));
-    setEvents(flatEvents);
-  };
+  const [editingEvent, setEditingEvent] = useState<ManagedEvent | null>(null);
 
   useEffect(() => {
-    loadEvents();
-  }, []);
+    let cancelled = false;
+    void waitForMapHydration(mapId).then(ready => {
+      if (cancelled) return;
+      if (ready) setEvents(savedEvents());
+      else setError("Could not load saved events. Reload the map and try again.");
+      setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [mapId]);
 
-  const handleDelete = (id: string) => {
-    if (confirm("Are you sure you want to remove this event from the map?")) {
-      deleteEventFromStore(id);
-      loadEvents(); // refresh local list
-    }
+  const handleDelete = async (event: ManagedEvent) => {
+    if (!canEdit || deleting || !confirm(`Remove “${event.event_name}” from this map?`)) return;
+    setError("");
+    setDeleting(event.id);
+    const saved = await deleteSavedEvent(mapId, event.id);
+    if (saved) setEvents(current => current.filter(item => item.id !== event.id));
+    else setError(`Could not delete “${event.event_name}”. Check your connection and map permissions, then try again.`);
+    setDeleting(null);
   };
 
   const filteredEvents = events.filter(
@@ -88,6 +98,7 @@ function DashboardOverlay({ onClose }: { onClose: () => void }) {
         <h1 style={{ margin: 0, fontSize: "clamp(20px, 5vw, 28px)" }}>Event Dashboard</h1>
         <button
           onClick={onClose}
+          disabled={!!deleting}
           style={{
             padding: "8px 16px",
             fontSize: "16px",
@@ -100,6 +111,7 @@ function DashboardOverlay({ onClose }: { onClose: () => void }) {
         </button>
       </div>
 
+      {error && <p role="alert" style={{ color: "#b91c1c", margin: "0 0 16px" }}>{error}</p>}
       <input
         type="text"
         placeholder="Search events by name or location..."
@@ -131,7 +143,7 @@ function DashboardOverlay({ onClose }: { onClose: () => void }) {
             gap: "24px",
           }}
         >
-          {filteredEvents.length === 0 ? (
+          {loading ? <p role="status">Loading saved events…</p> : filteredEvents.length === 0 ? (
             <div
               style={{
                 gridColumn: "1 / -1",
@@ -237,16 +249,19 @@ function DashboardOverlay({ onClose }: { onClose: () => void }) {
                   }}
                 >
                   <button
+                    disabled={!!deleting}
                     onClick={() => setEditingEvent(ev)}
                     style={actionBtnStyle}
                   >
                     Edit
                   </button>
                   <button
-                    onClick={() => handleDelete(ev.id)}
-                    style={{ ...actionBtnStyle, color: "#ef4444" }}
+                    disabled={!canEdit || !!deleting}
+                    title={canEdit ? undefined : "Only the map owner can delete events"}
+                    onClick={() => handleDelete(ev)}
+                    style={{ ...actionBtnStyle, color: canEdit ? "#b91c1c" : "#64748b" }}
                   >
-                    Delete
+                    {deleting === ev.id ? "Deleting…" : "Delete"}
                   </button>
                 </div>
               </div>
@@ -260,7 +275,7 @@ function DashboardOverlay({ onClose }: { onClose: () => void }) {
           initialEvent={editingEvent}
           onClose={() => {
             setEditingEvent(null);
-            loadEvents();
+            setEvents(savedEvents());
           }}
         />
       )}

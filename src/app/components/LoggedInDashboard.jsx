@@ -65,7 +65,7 @@ function DashboardHeader({ email, canEdit, mapTitle }) {
           <SketchTool />
           <MapSettingsPanel canEdit={canEdit} />
           <AddEvent />
-          <EventsDashboard />
+          <EventsDashboard canEdit={canEdit} />
         </div>
 
         <h1 className={styles.title} title={mapTitle}>{mapTitle || "Untitled map"}</h1>
