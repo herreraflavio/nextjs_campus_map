@@ -229,6 +229,15 @@ controls all nested categories and drawings while honoring admin visibility
 locks. Source-tab controls also apply to records that finish loading later.
 Calendar filters compose with these switches.
 
+Each API source also has a **Default date filter**. Existing sources start with
+**All dates**. Rolling windows include today in Pacific time. In a source tab,
+search and try a custom range with the same start and end date. Check that the
+list and pins update without another feed request and that **Reset** restores
+the saved default. Sources with different defaults in a shared tab use **Map
+defaults** until a visitor chooses a range. Undated records appear under **All
+dates**. Expand a **No map pin** result to read the details for a record whose
+location could not be resolved.
+
 Event links use `/share/<map-id>?event=<record-id>&source=<source-key>`. The source
 key distinguishes identical record IDs from different APIs. The map fetches its
 configured sources, finds the record, and uses its **location** field to resolve

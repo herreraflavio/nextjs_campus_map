@@ -31,7 +31,7 @@ import {
 import type {
   FeatureLayerConfig as SharedFeatureLayerConfig,
 } from "@/app/types/myTypes";
-import { normalizeApiSourceTabs, type ApiSourceTab } from "@/app/types/apiSources";
+import { API_DATE_PRESETS, isApiDatePreset, normalizeApiSourceTabs, type ApiSourceTab } from "@/app/types/apiSources";
 import { normalizeMapTile } from "@/app/types/mapTile";
 import { normalizeMapIcons } from "@/app/types/mapIcons";
 
@@ -108,6 +108,12 @@ export default function MapSettingsPanel({ canEdit = false }: { canEdit?: boolea
   const [baseMap, setBaseMap] = useState<string | null>(null);
   const [apiSources, setApiSources] = useState<string[]>(DEFAULT_APISOURCES);
   const [sourceTabs, setSourceTabs] = useState<ApiSourceTab[]>([]);
+  function updateSourceTab(url: string, patch: Partial<ApiSourceTab>) {
+    setSourceTabs(prev => [
+      ...prev.filter(source => source.url !== url),
+      { url, tabName: "Events", ...prev.find(source => source.url === url), ...patch },
+    ]);
+  }
   const [fieldNameById, setFieldNameById] = useState<Record<string, string>>(
     {},
   );
@@ -458,9 +464,7 @@ export default function MapSettingsPanel({ canEdit = false }: { canEdit?: boolea
                   <TextField
                     label={`Tab name ${idx + 1}`}
                     value={sourceTabs.find(source => source.url === url)?.tabName ?? "Events"}
-                    onChange={event => setSourceTabs(prev => [
-                      ...prev.filter(source => source.url !== url), { url, tabName: event.target.value },
-                    ])}
+                    onChange={event => updateSourceTab(url, { tabName: event.target.value })}
                     error={sourceTabs.find(source => source.url === url)?.tabName.trim().toLowerCase() === "home"}
                     helperText={sourceTabs.find(source => source.url === url)?.tabName.trim().toLowerCase() === "home"
                       ? "Choose a name other than Home." : "Sources with the same name share a tab."}
@@ -468,6 +472,21 @@ export default function MapSettingsPanel({ canEdit = false }: { canEdit?: boolea
                     size="small"
                     fullWidth
                   />
+                  <TextField
+                    select
+                    label="Default date filter"
+                    value={sourceTabs.find(source => source.url === url)?.dateFilter ?? "all"}
+                    onChange={event => {
+                      const dateFilter = event.target.value;
+                      if (isApiDatePreset(dateFilter)) updateSourceTab(url, { dateFilter });
+                    }}
+                    slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
+                    helperText="Applies to this source’s pins and list. Rolling dates include today in Pacific time."
+                    size="small"
+                    fullWidth
+                  >
+                    {Object.entries(API_DATE_PRESETS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                  </TextField>
                   </Box>
                   <IconButton
                     aria-label={`Remove API source ${idx + 1}`}

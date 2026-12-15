@@ -1441,7 +1441,7 @@ export default function ArcGISMap({
       />
 
       {viewReady && (
-        <DynamicEventLoader eventSources={liveApiSources.map(source => source.url)} loadTrace={loadTrace} />
+        <DynamicEventLoader eventSources={liveApiSources} loadTrace={loadTrace} />
       )}
 
       {viewReady && <MapCommunity

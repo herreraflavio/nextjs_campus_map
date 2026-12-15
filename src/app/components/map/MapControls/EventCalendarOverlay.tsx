@@ -2,8 +2,8 @@
 "use client";
 
 import React from "react";
-import { eventsLayerRef, eventsStore } from "../arcgisRefs";
-import { applyEventVisibility } from "../categories/categoryVisibility";
+import { eventsLayerRef, eventsStore, getEventRecords } from "../arcgisRefs";
+import { applyEventFilters } from "../categories/categoryVisibility";
 
 /* Exported types so you can import them elsewhere if/when you convert this to a controlled UI */
 export type Mode = "all" | "single" | "range" | "timeline";
@@ -146,8 +146,7 @@ export default function EventCalendarOverlay({
 
   // --- recompute domain (memoized) ---
   const recomputeDomain = React.useCallback(() => {
-    const layer = getLayer();
-    const graphics: any[] = layer?.graphics?.toArray?.() ?? [];
+    const graphics: any[] = getEventRecords();
 
     if (!graphics.length) {
       setMinDate(null);
@@ -207,8 +206,7 @@ export default function EventCalendarOverlay({
 
   // --- filtering (memoized) ---
   const applyFilter = React.useCallback(() => {
-    const layer = getLayer();
-    const items: any[] = layer?.graphics?.toArray?.() ?? [];
+    const items: any[] = getEventRecords();
     if (!items.length) return;
 
     const matches = (g: any): boolean => {
@@ -231,7 +229,7 @@ export default function EventCalendarOverlay({
       return dt >= start && dt < addInterval(start, intervalValue, intervalUnit);
     };
     items.forEach(g => { g.attributes.runtimeCalendarVisible = matches(g); });
-    applyEventVisibility();
+    applyEventFilters();
   }, [
     mode,
     singleDate,
@@ -305,10 +303,10 @@ export default function EventCalendarOverlay({
 
       // 🎯 *** ...AND CLEAN IT UP ***
       eventsLayerRef?.events?.removeEventListener("change", onLayerChange);
-      getLayer()?.graphics?.forEach((graphic: __esri.Graphic) => {
+      getEventRecords().forEach((graphic: any) => {
         if (graphic.attributes) delete graphic.attributes.runtimeCalendarVisible;
       });
-      applyEventVisibility();
+      applyEventFilters();
     };
   }, []); // <-- This empty dependency array is correct
 

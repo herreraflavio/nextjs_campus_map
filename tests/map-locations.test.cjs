@@ -336,7 +336,81 @@ test('legacy sources default to Events; custom tabs persist independently of sou
   assert.deepEqual(sources.normalizeApiSourceTabs([...urls].reverse(), [{ url: urls[0], tabName: ' Activities ' }]),
     [{ url: urls[1], tabName: 'Events' }, { url: urls[0], tabName: 'Activities' }]);
   assert.equal(sources.normalizeApiSourceTabs(urls, [{ url: urls[0], tabName: 'Home' }])[0].tabName, 'Events');
+  assert.deepEqual(sources.normalizeApiSourceTabs(urls, [
+    { url: urls[0], tabName: 'Crimes', dateFilter: 'past30' },
+    { url: urls[1], tabName: 'Events', dateFilter: 'invalid' },
+  ]), [{ url: urls[0], tabName: 'Crimes', dateFilter: 'past30' }, { url: urls[1], tabName: 'Events' }]);
   assert.notEqual(sources.eventKey({ sourceUrl: urls[0], id: 'page' }), sources.eventKey({ sourceUrl: urls[1], id: 'page' }));
+});
+
+test('source dates use inclusive campus days across DST, month changes and midnight', () => {
+  const { campusToday, createSourceMatcher } = loader()('src/app/components/map/apiSourceFilters.ts');
+  assert.equal(campusToday(new Date('2026-12-16T07:59:59Z')), '2026-12-15');
+  assert.equal(campusToday(new Date('2026-12-16T08:00:00Z')), '2026-12-16');
+  const dates = [undefined, 'bad', '2026-02-30', '2026-02-13', '2026-02-14', '2026-03-15', '2026-03-16'];
+  const filtered = filter => dates.filter(date => createSourceMatcher(filter, '2026-03-15')({ date }));
+  assert.deepEqual(filtered({ dateFilter: 'all' }), dates);
+  assert.deepEqual(filtered({ dateFilter: 'past30' }), ['2026-02-14', '2026-03-15']);
+  assert.deepEqual(filtered({ dateFilter: 'past7' }), ['2026-03-15']);
+  assert.deepEqual(filtered({ dateFilter: 'custom', from: '2026-02-14', to: '2026-02-14' }), ['2026-02-14']);
+  assert.deepEqual(filtered({ dateFilter: 'custom', from: '2026-03-15' }), ['2026-03-15', '2026-03-16']);
+  assert.deepEqual(filtered({ dateFilter: 'custom', to: '2026-02-13' }), ['2026-02-13']);
+  assert.deepEqual(filtered({ dateFilter: 'custom', from: '2026-03-15', to: '2026-03-01' }), []);
+});
+
+test('search matches API fields together and respects selected dates', () => {
+  const { createSourceMatcher } = loader()('src/app/components/map/apiSourceFilters.ts');
+  const event = { sourceUrl: 'one', event_name: 'Test Report', description: 'At the café',
+    id: 'A-415', location: 'North Hall', location_at: 'Room 101', names: ['Host'], date: '2026-02-12' };
+  const match = (query, dateFilter = 'all') => createSourceMatcher({ query, dateFilter }, '2026-03-15')(event);
+  assert.ok(match('  HALL   Report CAfe 101 '));
+  assert.ok(match('A-415 Host 2026-02-12'));
+  assert.ok(!match('2026-02-02'), 'a date query must match as a whole');
+  assert.ok(!match('Hall missing'));
+  assert.ok(!match('Report', 'past30'));
+});
+
+test('source search and dates filter pins and rows without overwriting calendar, manual or shared-link visibility', () => {
+  const events = [
+    { attributes: { id: 'one', sourceUrl: 'first', event_name: 'Hall', date: '2020-01-01' } },
+    { attributes: { id: 'one', sourceUrl: 'second', event_name: 'Quad' } },
+    { attributes: { id: 'local', event_name: 'Hall' } },
+  ];
+  const refs = { finalizedLayerRef: { current: layer([]) }, eventsLayerRef: { current: layer(events) },
+    labelsLayerRef: { current: layer([]) }, spriteLayerRef: { current: layer([]) }, MapViewRef: { current: { zoom: 18 } } };
+  const load = loader({ '../arcgisRefs': refs });
+  const visibility = load('src/app/components/map/categories/categoryVisibility.ts');
+  const check = expected => assert.deepEqual(events.map(event => event.visible), expected);
+  const urls = ['first', 'second'];
+  visibility.configureSourceFilters([{ url: urls[0], tabName: 'Reports', dateFilter: 'past30' },
+    { url: urls[1], tabName: 'Reports' }]);
+  check([false, true, true]);
+  visibility.setSourceFilter(urls, { query: 'hall' });
+  check([false, false, true]);
+  visibility.setSourceFilter(urls, { query: 'hall', dateFilter: 'all' });
+  check([true, false, true]);
+  assert.deepEqual(events.filter(visibility.eventMatchesFilters), [events[0], events[2]]);
+  visibility.setEventVisibility(events[0], false);
+  visibility.setSourceFilter(urls, { dateFilter: 'all' });
+  check([false, true, true]);
+  events[1].attributes.runtimeCalendarVisible = false;
+  visibility.setSourceFilter(urls, {});
+  visibility.setEventSourcesVisibility(urls, true);
+  check([false, false, true]);
+  const { eventKey } = load('src/app/types/apiSources.ts');
+  visibility.setMapLocationFocus('destination', null, eventKey(events[0].attributes));
+  check([true, false, false]);
+  assert.equal(visibility.eventMatchesFilters(events[0]), false, 'a shared pin does not inflate the date count');
+  visibility.setSourceFilter(urls, { query: 'no match' });
+  check([false, false, false]);
+  events[1].attributes.runtimeCalendarVisible = true;
+  visibility.setSourceFilter(urls, { query: 'quad' });
+  check([false, true, false]);
+  events[1].attributes.runtimeCalendarVisible = false;
+  visibility.setMapLocationFocus(null);
+  check([false, false, true]);
+  visibility.resetMapVisibility();
+  check([true, false, true]);
 });
 
 test('API records use location for mapping, retain page IDs and room details, and support undated data', async () => {
@@ -358,6 +432,14 @@ test('API records use location for mapping, retain page IDs and room details, an
     (await normalizeApiEvent(generated, 'https://feed.example/data', 'map')).id);
   assert.equal((await normalizeApiEvent({ id: 0, lat: 37, lon: -120 }, 'https://feed.example/data', 'map')).id, '0');
   assert.equal(await normalizeApiEvent({ location_at: 'RF' }, 'https://feed.example/data', 'map'), null);
+  const unmapped = await normalizeApiEvent({ title: 'Off campus', location_at: 'North Road', event_date: '2026-03-01' },
+    'https://feed.example/data', 'map');
+  assert.equal(unmapped.geometry, null);
+  const allDay = await normalizeApiEvent({ ...raw, start: '2026-11-16' }, 'https://feed.example/data', 'map');
+  assert.equal(allDay.date, '2026-11-16');
+  assert.equal(allDay.startAt, undefined);
+  const { createSourceMatcher } = load('src/app/components/map/apiSourceFilters.ts');
+  assert.equal(createSourceMatcher({ query: 'North', dateFilter: 'past7' }, '2026-03-04')(unmapped), true);
 });
 
 test('bulk visibility applies to the active content while calendar filters and admin locks remain effective', () => {

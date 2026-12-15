@@ -3,21 +3,23 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useMapId } from "@/app/context/MapContext";
+import type { ApiDatePreset } from "@/app/types/apiSources";
 import { useApiSources } from "../apiSourceStore";
 import { goToEvent } from "../eventLocations";
 import { useMapEvents } from "./useMapDrawings";
 import {
-  getEventOwnVisibility, setEventSourcesVisibility, setEventVisibility,
+  eventMatchesFilters, getEventOwnVisibility, setEventSourcesVisibility, setEventVisibility,
   setHomeVisibility, subscribeVisibility,
 } from "../categories/categoryVisibility";
 import MapSidebar, { type MapSidebarProps } from "./MapSidebar";
 import CopyLocationLinkButton from "./CopyLocationLinkButton";
+import SourceSearch from "./SourceSearch";
 import styles from "./MapSidebar.module.css";
 import MapLoadingSkeleton from "../MapLoadingSkeleton";
 
 export default function MapSidebarTabs(props: MapSidebarProps) {
   const mapId = useMapId();
-  const events = useMapEvents();
+  const events = useMapEvents({ includeUnmapped: true });
   const { sources, statuses, ready, configurationFailed } = useApiSources();
   const [active, setActive] = useState("home");
   const selectedLink = useRef<string | null>(null);
@@ -26,15 +28,18 @@ export default function MapSidebarTabs(props: MapSidebarProps) {
   const query = useSearchParams();
   const eventId = query.get("event");
   const sourceId = query.get("source");
-  const tabs = new Map<string, { name: string; urls: string[] }>();
+  const tabs = new Map<string, { name: string; urls: string[]; defaults: Set<ApiDatePreset> }>();
   sources.forEach(source => {
     const id = `source:${source.tabName.toLowerCase()}`;
-    const tab = tabs.get(id) ?? { name: source.tabName, urls: [] };
+    const tab = tabs.get(id) ?? { name: source.tabName, urls: [], defaults: new Set<ApiDatePreset>() };
     tab.urls.push(source.url);
+    tab.defaults.add(source.dateFilter ?? "all");
     tabs.set(id, tab);
   });
   // Saved events can share a configured Events tab, but never create one.
-  tabs.get("source:events")?.urls.push("");
+  const eventTab = tabs.get("source:events");
+  eventTab?.urls.push("");
+  if (eventTab && events.some(event => !event.attributes?.sourceUrl)) eventTab.defaults.add("all");
   const tabSignature = JSON.stringify([...tabs]);
   useEffect(() => {
     tabListRef.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')
@@ -56,7 +61,8 @@ export default function MapSidebarTabs(props: MapSidebarProps) {
   }, [mapId, eventId, sourceId, events, tabSignature]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const current = tabs.get(active);
-  const entries = events.filter(event => current?.urls.includes(event.attributes?.sourceUrl || ""))
+  const records = current ? events.filter(event => current.urls.includes(event.attributes?.sourceUrl || "")) : [];
+  const entries = records.filter(eventMatchesFilters)
     .sort((a, b) => String(a.attributes?.event_name).localeCompare(String(b.attributes?.event_name)));
   const loading = current?.urls.some(url => url && (!statuses.has(url) || statuses.get(url) === "loading"));
   const failed = current?.urls.some(url => statuses.get(url) === "error");
@@ -83,15 +89,31 @@ export default function MapSidebarTabs(props: MapSidebarProps) {
         <div hidden={active !== "home"}><MapSidebar {...props} /></div>
         {current && (
           <section aria-label={current.name}>
+            {(!loading || records.length > 0) && <SourceSearch {...current} count={entries.length} total={records.length} />}
             {loading && <p role="status">Loading {current.name.toLowerCase()}…</p>}
             {failed && <p role="status">An API source could not be loaded.</p>}
             <div className={styles.list} role="list">
               {entries.map(event => {
                 const attributes = event.attributes ?? {};
                 const name = attributes.event_name || "Event";
+                const key = JSON.stringify([attributes.sourceUrl, attributes.id]);
+                const meta = [attributes.location, attributes.location_at, attributes.date].filter(Boolean).join(" · ");
+                if (!event.geometry) {
+                  return (
+                    <div key={key} role="listitem" className={styles.item}>
+                      <details className={styles.unmapped}>
+                        <summary>{name}</summary>
+                        <div>{[attributes.startAt, attributes.endAt].filter(Boolean).join(" – ")}</div>
+                        <div>{attributes.names?.join(", ")}</div>
+                        <div>{attributes.description}</div>
+                      </details>
+                      <div className={styles.eventMeta}>{[meta, "No map pin"].filter(Boolean).join(" · ")}</div>
+                    </div>
+                  );
+                }
                 const visible = getEventOwnVisibility(event);
                 return (
-                  <div key={JSON.stringify([attributes.sourceUrl, attributes.id])} role="listitem"
+                  <div key={key} role="listitem"
                     className={[styles.item, visible ? "" : styles.muted].join(" ")}>
                     <div className={styles.itemTopLine}>
                       <button type="button" className={styles.eventLabel} onClick={() => { void goToEvent(event); }}>
@@ -104,11 +126,12 @@ export default function MapSidebarTabs(props: MapSidebarProps) {
                           onClick={() => setEventVisibility(event, !visible)}>{visible ? "✓" : ""}</button>
                       </div>
                     </div>
-                    <div className={styles.eventMeta}>{[attributes.location, attributes.location_at, attributes.date].filter(Boolean).join(" · ")}</div>
+                    <div className={styles.eventMeta}>{meta}</div>
                   </div>
                 );
               })}
-              {!entries.length && !loading && <p className={styles.empty}>No {current.name.toLowerCase()} available.</p>}
+              {!entries.length && !loading && <p className={styles.empty}>{records.length
+                ? "No results match the current filters." : `No ${current.name.toLowerCase()} available.`}</p>}
             </div>
           </section>
         )}

@@ -2,24 +2,34 @@
 
 import { useEffect } from "react";
 import { useMapId } from "@/app/context/MapContext";
-import { eventKey } from "@/app/types/apiSources";
-import { eventsLayerRef, GraphicRef } from "../arcgisRefs";
+import { eventKey, type ApiSourceTab } from "@/app/types/apiSources";
+import { eventsLayerRef, GraphicRef, type UnmappedEvent } from "../arcgisRefs";
 import { normalizeApiEvent } from "../apiEvents";
 import { setSourceStatus } from "../apiSourceStore";
-import { applyEventVisibility } from "../categories/categoryVisibility";
+import {
+  applyEventVisibility, configureSourceFilters, refreshSourceFilterDay,
+} from "../categories/categoryVisibility";
 import { toGraphic } from "./eventsLayer";
 import type { MapLoadTrace } from "../mapLoadTrace";
 
 export default function DynamicEventLoader({ eventSources, refreshMs, debounceMs = 0, loadTrace }: {
-  eventSources: string[];
-  pastDays?: number;
-  futureDays?: number;
+  eventSources: ApiSourceTab[];
   refreshMs?: number;
   debounceMs?: number;
   loadTrace?: MapLoadTrace;
 }) {
   const mapId = useMapId();
-  const signature = JSON.stringify(eventSources);
+  // Only URL changes should restart the fetch. Date settings and searches
+  // work on the graphics already in the layer.
+  const config = JSON.stringify(eventSources);
+  const signature = JSON.stringify(eventSources.map(source => source.url));
+  useEffect(() => {
+    const sources: ApiSourceTab[] = JSON.parse(config);
+    configureSourceFilters(sources);
+    if (!sources.length) return;
+    const timer = window.setInterval(refreshSourceFilterDay, 60_000);
+    return () => window.clearInterval(timer);
+  }, [mapId, config]);
   useEffect(() => {
     const layer = eventsLayerRef.current;
     const Graphic = GraphicRef.current;
@@ -42,12 +52,19 @@ export default function DynamicEventLoader({ eventSources, refreshMs, debounceMs
           if (!Array.isArray(records)) throw new Error("API source did not return a list of records");
           const parsed = await Promise.all(records.map(record => normalizeApiEvent(record, sourceUrl, mapId)));
           if (current.signal.aborted) return;
-          const seen = new Set<string>();
-          const batch = parsed.flatMap(event => {
-            if (!event || seen.has(eventKey(event))) return [];
-            seen.add(eventKey(event));
-            return [toGraphic(Graphic, event)];
-          });
+          const pins = new Map<string, __esri.Graphic>();
+          const unmapped = new Map<string, { attributes: UnmappedEvent }>();
+          for (const event of parsed) {
+            if (!event) continue;
+            const key = eventKey(event);
+            if (pins.has(key)) continue;
+            if (event.geometry) {
+              pins.set(key, toGraphic(Graphic, event));
+              unmapped.delete(key);
+            } else unmapped.set(key, { attributes: event });
+          }
+          const batch = [...pins.values()];
+          eventsLayerRef.unmapped.set(sourceUrl, [...unmapped.values()]);
           const previous = graphics.filter(graphic => graphic.attributes?.sourceUrl === sourceUrl);
           layer.removeMany(previous);
           graphics = graphics.filter(graphic => graphic.attributes?.sourceUrl !== sourceUrl);
@@ -71,6 +88,7 @@ export default function DynamicEventLoader({ eventSources, refreshMs, debounceMs
       window.clearTimeout(timer);
       if (refresh) window.clearInterval(refresh);
       controller?.abort();
+      sources.forEach(url => eventsLayerRef.unmapped.delete(url));
       try { layer.removeMany(graphics); } catch { /* MapView may already be destroyed. */ }
       eventsLayerRef.events.dispatchEvent(new Event("change"));
     };

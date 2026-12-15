@@ -1,17 +1,31 @@
-export type ApiSourceTab = { url: string; tabName: string };
+export const API_DATE_PRESETS = {
+  all: "All dates",
+  past7: "Past 7 days",
+  past30: "Past 30 days",
+  past90: "Past 90 days",
+} as const;
+export type ApiDatePreset = keyof typeof API_DATE_PRESETS;
+export function isApiDatePreset(value: unknown): value is ApiDatePreset {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(API_DATE_PRESETS, value);
+}
+
+export type ApiSourceTab = { url: string; tabName: string; dateFilter?: ApiDatePreset };
 
 export function normalizeApiSourceTabs(urls: unknown, value: unknown): ApiSourceTab[] {
-  const names = new Map<string, string>();
+  const tabs = new Map<string, ApiSourceTab>();
   if (Array.isArray(value)) {
     for (const item of value) {
       if (typeof item?.url !== "string" || typeof item?.tabName !== "string") continue;
       const name = item.tabName.trim().slice(0, 80);
-      names.set(item.url.trim(), name && name.toLowerCase() !== "home" ? name : "Events");
+      const url = item.url.trim();
+      const tab: ApiSourceTab = { url, tabName: name && name.toLowerCase() !== "home" ? name : "Events" };
+      if (isApiDatePreset(item.dateFilter) && item.dateFilter !== "all") tab.dateFilter = item.dateFilter;
+      tabs.set(url, tab);
     }
   }
   if (!Array.isArray(urls)) return [];
   return [...new Set(urls.filter((url): url is string => typeof url === "string").map(url => url.trim()).filter(Boolean))]
-    .map(url => ({ url, tabName: names.get(url) || "Events" }));
+    .map(url => tabs.get(url) ?? { url, tabName: "Events" });
 }
 
 // Stable across source reordering, tab renaming and browser sessions.

@@ -7,7 +7,8 @@ import {
   spriteLayerRef,
   eventsLayerRef,
 } from "../arcgisRefs";
-import { eventKey } from "@/app/types/apiSources";
+import { eventKey, type ApiDatePreset, type ApiSourceTab } from "@/app/types/apiSources";
+import { campusToday, createSourceMatcher, type SourceFilter } from "../apiSourceFilters";
 import { labelSymbol } from "@/app/types/mapLabel";
 import {
   getCategoryParentId,
@@ -28,8 +29,19 @@ const categoryOwnVisibility = new Map<string, boolean>();
 const itemOwnVisibility = new Map<string, boolean>();
 const eventOwnVisibility = new Map<string, boolean>();
 const eventSourceVisibility = new Map<string, boolean>();
+const sourceFilters = new Map<string, {
+  defaultDate?: ApiDatePreset;
+  filter: SourceFilter;
+  matches: ReturnType<typeof createSourceMatcher>;
+}>();
+let filterDay = campusToday();
 let homeBulkVisibility: boolean | null = null;
-let locationFocus: { itemId: string; categoryIds: Set<string>; eventKey?: string } | null = null;
+let locationFocus: {
+  itemId: string;
+  categoryIds: Set<string>;
+  eventKey?: string;
+  searchedSources: Set<string>;
+} | null = null;
 
 export const categoryVisibilityEvents = new EventTarget();
 
@@ -94,6 +106,7 @@ export function resetMapVisibility(): void {
   itemOwnVisibility.clear();
   eventOwnVisibility.clear();
   eventSourceVisibility.clear();
+  sourceFilters.clear();
   homeBulkVisibility = null;
   locationFocus = null;
   applyMapVisibility();
@@ -144,7 +157,7 @@ export function setMapLocationFocus(itemId: string | null, categoryId?: string |
   eventOwnVisibility.clear();
   eventSourceVisibility.clear();
   homeBulkVisibility = null;
-  locationFocus = itemId ? { itemId, categoryIds, eventKey: selectedEventKey } : null;
+  locationFocus = itemId ? { itemId, categoryIds, eventKey: selectedEventKey, searchedSources: new Set() } : null;
   applyMapVisibility();
   emitVisibilityChange();
 }
@@ -231,7 +244,8 @@ export function getEventOwnVisibility(graphic: any): boolean {
   const attributes = graphic?.attributes ?? {};
   return eventOwnVisibility.get(eventKey(attributes)) ??
     eventSourceVisibility.get(attributes.sourceUrl || "") ??
-    (locationFocus ? locationFocus.eventKey === eventKey(attributes) : true);
+    (!locationFocus || locationFocus.searchedSources.has(attributes.sourceUrl || "") ||
+      locationFocus.eventKey === eventKey(attributes));
 }
 
 export function setEventVisibility(graphic: any, visible: boolean): void {
@@ -249,12 +263,71 @@ export function setEventSourcesVisibility(urls: string[], visible: boolean): voi
   emitVisibilityChange();
 }
 
+// Settings are per URL. A visitor's changes apply to every source sharing a tab,
+// including saved events on the Events tab, without modifying the map settings.
+export function configureSourceFilters(sources: ApiSourceTab[]): void {
+  sourceFilters.clear();
+  filterDay = campusToday();
+  for (const { url, dateFilter } of sources) {
+    sourceFilters.set(url, {
+      defaultDate: dateFilter, filter: {}, matches: createSourceMatcher({ dateFilter }, filterDay),
+    });
+  }
+  applyEventFilters();
+}
+
+export function getSourceFilter(url: string): SourceFilter {
+  return sourceFilters.get(url)?.filter ?? {};
+}
+
+export function setSourceFilter(urls: string[], filter: SourceFilter): void {
+  for (const url of urls) {
+    // Following a shared link initially isolates one pin. A new search takes
+    // over that tab without clearing manual visibility choices or other tabs.
+    locationFocus?.searchedSources.add(url);
+    const defaultDate = sourceFilters.get(url)?.defaultDate;
+    const matches = createSourceMatcher({ dateFilter: defaultDate, ...filter }, filterDay);
+    sourceFilters.set(url, { defaultDate, filter, matches });
+  }
+  applyEventFilters();
+}
+
+export function refreshSourceFilterDay(): void {
+  const today = campusToday();
+  if (today === filterDay) return;
+  filterDay = today;
+  for (const source of sourceFilters.values()) {
+    source.matches = createSourceMatcher({ dateFilter: source.defaultDate, ...source.filter }, today);
+  }
+  applyEventFilters();
+}
+
+export function eventMatchesFilters(graphic: any): boolean {
+  const attributes = graphic.attributes ?? {};
+  return attributes.runtimeCalendarVisible !== false &&
+    (sourceFilters.get(attributes.sourceUrl || "")?.matches(attributes) ?? true);
+}
+
+function pinMatchesFilters(graphic: any): boolean {
+  const attributes = graphic.attributes ?? {};
+  // A link can open an older pin without counting it as a match in the list.
+  if (locationFocus?.eventKey && !locationFocus.searchedSources.has(attributes.sourceUrl || "") &&
+      locationFocus.eventKey === eventKey(attributes)) return true;
+  return eventMatchesFilters(graphic);
+}
+
 export function applyEventVisibility(): void {
   graphicsArray(eventsLayerRef.current).forEach(graphic => {
-    const selected = locationFocus?.eventKey === eventKey(graphic.attributes ?? {});
-    graphic.visible = getEventOwnVisibility(graphic) &&
-      (selected || graphic.attributes?.runtimeCalendarVisible !== false);
+    graphic.visible = getEventOwnVisibility(graphic) && pinMatchesFilters(graphic);
   });
+}
+
+export function applyEventFilters(): void {
+  applyEventVisibility();
+  const view = MapViewRef.current;
+  const selected = view?.popup?.selectedFeature;
+  if (selected?.attributes?.sourceUrl && !pinMatchesFilters(selected)) view.closePopup();
+  emitVisibilityChange();
 }
 
 export function applyMapVisibility(zoom = MapViewRef.current?.zoom ?? 0): void {

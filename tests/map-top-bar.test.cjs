@@ -216,9 +216,10 @@ test('map API validates, authorizes, persists, reloads, and preserves settings f
   assert.equal(map.settings.sidebar, null);
   assert.deepEqual(reloaded.settings.apiSources, [sourceTabs[0].url]);
   assert.deepEqual(reloaded.settings.apiSourceTabs, sourceTabs);
-  const updatedTabs = [{ ...sourceTabs[0], tabName: 'Campus Events' }];
+  const updatedTabs = [{ ...sourceTabs[0], tabName: 'Campus Events', dateFilter: 'past30' }];
   assert.equal((await post({ ...body, settings: { ...body.settings, apiSources: [sourceTabs[0].url], apiSourceTabs: updatedTabs } })).status, 200);
   assert.deepEqual(map.settings.apiSourceTabs, updatedTabs);
+  assert.equal((await post({ ...body, settings: { ...body.settings, apiSourceTabs: [{ ...updatedTabs[0], dateFilter: 'bogus' }] } })).status, 400);
   assert.equal((await post({ ...body, settings: { ...body.settings, apiSourceTabs: [{ url: sourceTabs[0].url, tabName: 123 }] } })).status, 400);
   const saveTile = mapTile => post({ ...body, settings: { ...body.settings, mapTile } });
   const custom = 'https://example.test/tiles/MapServer';
@@ -228,4 +229,5 @@ test('map API validates, authorizes, persists, reloads, and preserves settings f
   assert.equal((await post(body)).status, 200); // Older clients may omit mapTile.
   const afterClear = await (await route.GET(new Request('http://localhost/api/maps/map'), context)).json();
   assert.equal(afterClear.settings.mapTile, '');
+  assert.deepEqual(afterClear.settings.apiSourceTabs, updatedTabs);
 });

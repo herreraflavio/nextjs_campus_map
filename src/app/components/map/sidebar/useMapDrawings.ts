@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import {
   finalizedLayerRef,
   eventsLayerRef,
+  getEventRecords,
   MapViewRef,
 } from "../arcgisRefs";
 import type { PixelArea } from "@/app/types/pixelGrid";
@@ -29,18 +30,18 @@ function snapshotFinalizedDrawings(): MapSidebarGraphic[] {
   );
 }
 
-export function useMapEvents(): MapSidebarGraphic[] {
+export function useMapEvents({ includeUnmapped = false } = {}): MapSidebarGraphic[] {
   const [events, setEvents] = useState<MapSidebarGraphic[]>([]);
   useEffect(() => {
     const sync = () => {
-      const items = eventsLayerRef.current?.graphics?.toArray?.() ?? [];
+      const items = includeUnmapped ? getEventRecords() : eventsLayerRef.current?.graphics?.toArray?.() ?? [];
       setEvents(previous => previous.length === items.length && previous.every((graphic, i) => graphic === items[i])
         ? previous : [...items]);
     };
     eventsLayerRef.events.addEventListener("change", sync);
     sync();
     return () => eventsLayerRef.events.removeEventListener("change", sync);
-  }, []);
+  }, [includeUnmapped]);
   return events;
 }
 

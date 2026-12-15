@@ -126,10 +126,18 @@ export const finalizedLayerRef = {
   beforeSketch: null as { drawings: __esri.Graphic[]; labels: __esri.Graphic[] } | null,
 };
 export const labelsLayerRef = { current: null as any };
+export type UnmappedEvent = Omit<CampusEvent, "geometry"> & { geometry: null };
 export const eventsLayerRef = {
   current: null as any,
   events: new EventTarget(),
+  // Keep searchable records without a known point out of ArcGIS and map saves.
+  unmapped: new Map<string, { attributes: UnmappedEvent }[]>(),
 };
+
+export function getEventRecords() {
+  const pins = eventsLayerRef.current?.graphics?.toArray?.() ?? [];
+  return pins.concat(...eventsLayerRef.unmapped.values());
+}
 export const spriteLayerRef = { current: null as any };
 
 export function setFinalizedLayer(layer: any) {

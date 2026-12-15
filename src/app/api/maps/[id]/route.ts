@@ -8,7 +8,7 @@ import { findUserByEmail, User } from "@/lib/userModel";
 import { isMapTopBarSettings, normalizeMapTopBar } from "@/app/types/mapTopBar";
 import { isMapSidebarSettings, normalizeMapSidebar } from "@/app/types/mapSidebar";
 import { isMapPopupSettings, normalizeMapPopup } from "@/app/types/mapPopup";
-import { isUserEvent, normalizeApiSourceTabs } from "@/app/types/apiSources";
+import { isApiDatePreset, isUserEvent, normalizeApiSourceTabs } from "@/app/types/apiSources";
 import { normalizeMapTile } from "@/app/types/mapTile";
 import { validPlacement } from "@/app/types/mapLabel";
 import { normalizeMapIcons } from "@/app/types/mapIcons";
@@ -378,7 +378,8 @@ function isSaveSettings(x: any): x is SaveSettings {
     (x.popup === undefined || x.popup === null || isMapPopupSettings(x.popup)) &&
     (x.apiSourceTabs === undefined || (Array.isArray(x.apiSourceTabs) &&
       x.apiSourceTabs.every((source: any) => typeof source?.url === "string" &&
-        typeof source?.tabName === "string" && source.tabName.length <= 80))) &&
+        typeof source?.tabName === "string" && source.tabName.length <= 80 &&
+        (source.dateFilter === undefined || isApiDatePreset(source.dateFilter))))) &&
     typeof x.zoom === "number" &&
     Array.isArray(x.center) &&
     x.center.length === 2 &&

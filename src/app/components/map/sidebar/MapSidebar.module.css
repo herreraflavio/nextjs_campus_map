@@ -18,6 +18,12 @@
 .search input { flex: 1; }
 .search input::placeholder { color: inherit; opacity: .7; }
 .searchStatus { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+.sourceSearch { margin-top: 0; flex-wrap: wrap; }
+.sourceSearch input { flex-basis: 110px; }
+.sourceSearch select { flex: 0 1 auto; }
+.dateRange { flex-wrap: wrap; }
+.dateRange label { flex: 1 1 125px; min-width: 0; font-size: 12px; }
+.dateRange input { display: block; margin-top: 4px; width: 100%; box-sizing: border-box; }
 
 .tabbedPanel {
   --tab-border: var(--sidebar-border, #d1d5db);
@@ -145,6 +151,9 @@
   overflow-wrap: anywhere;
 }
 .eventMeta { color: var(--sidebar-text, #6b7280); font-size: 0.75rem; margin-top: 4px; }
+.unmapped { overflow-wrap: anywhere; }
+.unmapped summary { font-weight: 600; cursor: pointer; padding: 4px 0; }
+.unmapped div { white-space: pre-wrap; font-size: 0.8125rem; }
 
 .header {
   display: flex;
