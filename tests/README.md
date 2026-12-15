@@ -27,6 +27,73 @@ pixel placements save immediately, independently of the builder's autosave.
    neighbors are intact, and the area's cooldown applies. Empty cells should
    disable removal. Choosing any color should return to painting.
 
+## Polygon labels and painting boundaries
+
+For exterior labels, turn on **Scale with map** and **Show at every zoom**.
+Set offsets so the text sits beside a roof. Double the zoom scale, rotate
+the view and compare with a north-up print. Size, halo and gap should stay
+proportional to the roof. Save at the new zoom and reload to check the
+original measurements. Labels with scaling off keep fixed screen sizes.
+
+1. Edit an existing polygon in a nested category. Set custom label text,
+   a 24 px size, offsets of −38 and 35 px, and a 34° rotation. Save and
+   reload. Verify the label moved left and up, and rotated clockwise.
+2. Choose **Save & use as pixel boundary**. Save a 2 m grid with a 3 px
+   border and no cooldown. Paint a cell, then check the single label above
+   the artwork in the live view and print preview.
+3. In both sidebars search for the custom text and filter by **Polygons**
+   and **Pixel areas**. The linked item appears once in either filter.
+   Check that hiding the parent category hides its artwork and label.
+4. In **Manage pixel areas**, edit an older standalone area. Enable its
+   label, set the border to zero, save, and reload. Existing cells should
+   stay in place. Check that searching for the label finds the area.
+5. Choose **Draw with polygon tool** and finish a new polygon, then
+   **Stop Drawing**. Check that the grid setup opens after the map saves.
+   Reshape a painted polygon and confirm painting pauses until review.
+   Try cancelling a resize that would remove cells, then choose
+   **Unlink and keep artwork** and check the original grid.
+
+## Sharing and print checks
+
+In **Change basemap**, switch between **Current**, **Dark gray**,
+**OpenStreetMap** and **Satellite imagery**. The campus graphic, camera,
+artwork, building labels and any selected pixel should stay in place.
+Turn off **Campus map graphic** and switch backgrounds again, including
+**Current**. The graphic should stay hidden until switched back on.
+Check both states in print preview. Reloading should restore the owner's
+defaults. Maps with a blank tile URL should omit the switch. If a style
+fails to load the old view should stay usable.
+
+Run `node --test tests/map-print.test.cjs tests/map-locations.test.cjs` for
+URL handling, geographic fits, tile selection and stitching, clipping, label
+visibility, filenames, output limits and PNG density. The tile tests use
+mock responses, including a missing tile and an aborted request.
+
+For a read-only browser check, open a map with a known extent, drawings,
+labels and painted areas. Use the same map on desktop and mobile.
+
+1. **Share map** should copy a viewer link. Check that a builder URL leads
+   to the shared view and that only supported location or event parameters
+   survive. A private map should still require its owner.
+2. Zoom in so only part of the artwork is visible, then open **Download map**.
+   **Whole map** should include the saved bounds and visible content. Without
+   bounds the fit uses the content or the saved center and zoom. Compare
+   **Artwork** and **Current view**. Drag the print, zoom and reset.
+3. In **Layers**, toggle each available layer. The editor should leave the
+   live map alone. Check level selection on a map with a custom XYZ source.
+   **Auto** matches the print resolution and **Finest** chooses the highest
+   level up to 23 that fits within 1,024 tile positions. A missing edge tile
+   should show the underlying basemap. Tile servers must allow CORS.
+4. Select **Photo**, landscape, 12 inches and 300 DPI. Pick a frame, add
+   emoji text and a signature, then drag each to a clear part of the print.
+   Start a render, cancel it and retry. Compare **View full size** with the
+   downloaded PNG. Its dimensions should be 3,600 × 2,400 pixels with 11,811
+   pixels per metre on each axis. Check for seams at tile and section edges.
+5. Change to portrait and 150 DPI. The old download should disappear and
+   the next PNG should measure 1,200 × 1,800 pixels. A 24 inch print at
+   600 DPI should show the 8,192 pixel or 36 megapixel limit before rendering.
+   Close the dialog and confirm the original zoom, layers and artwork remain.
+
 ## Map top bar checks
 
 Run the regression checks with the repository's installed dependencies:

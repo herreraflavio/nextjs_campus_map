@@ -4,6 +4,21 @@
   width: 100%;
 }
 
+.search { display: flex; gap: 6px; margin: 10px 0; }
+.search input, .search select {
+  min-width: 0;
+  border-radius: 7px;
+  border: 1px solid var(--tab-border);
+  font: inherit;
+  font-size: 13px;
+  padding: 9px 7px;
+  color: var(--sidebar-text, #17304b);
+  background: var(--tab-background);
+}
+.search input { flex: 1; }
+.search input::placeholder { color: inherit; opacity: .7; }
+.searchStatus { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+
 .tabbedPanel {
   --tab-border: var(--sidebar-border, #d1d5db);
   --tab-background: var(--sidebar-background, #fff);

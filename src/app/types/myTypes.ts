@@ -137,7 +137,7 @@ export interface PointDrawing {
 export type DrawingExport = PolygonDrawing | PolylineDrawing | PointDrawing;
 
 export interface Label {
-  attributes: {
+  attributes: import("./mapLabel").LabelPlacement & {
     parentId: string;
     showAtZoom: number | null;
     hideAtZoom: number | null;

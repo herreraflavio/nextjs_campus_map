@@ -157,7 +157,40 @@ test('visibility flags survive the actual drawing export and category normalizat
   assert.equal(store.getCategories()[0].alwaysVisible, true);
 });
 
-test('map API validates visibility flags and retains category pins on save and reload', async () => {
+test('polygon label placement survives builder export and the public lite map', () => {
+  const item = drawing('hall', 'Alpine Hall');
+  const placement = { offsetX: -38, offsetY: 35, rotation: 34 };
+  const label = {
+    attributes: { parentId: 'hall', ...placement },
+    geometry: { type: 'point', x: -120.425, y: 37.365, spatialReference: sr },
+    symbol: { font: { size: 18 }, text: 'Pine Lodge', color: { toRgba: () => [5, 10, 20, 1] },
+      haloSize: 2, haloColor: [255, 255, 255, 1] },
+  };
+  const refs = { finalizedLayerRef: { current: layer([item]) }, labelsLayerRef: { current: layer([label]) },
+    eventsLayerRef: { current: layer([]) }, eventsStore: { items: [] } };
+  const load = loader({ '@/app/components/map/arcgisRefs': refs,
+    '@/app/components/map/categories/categoryStore': { getCategories: () => [] } });
+  const exported = load('src/app/helper/saveMap.ts').generateExport();
+  const saved = exported.labels[0].attributes;
+  assert.deepEqual(saved.color, [5, 10, 20, 1]);
+  assert.equal('referenceResolution' in saved, false);
+  const lite = load('src/lib/liteMap.ts').createLiteMapPayload(exported).labels.features[0].properties;
+  for (const attrs of [saved, lite]) {
+    assert.equal(attrs.text, 'Pine Lodge');
+    assert.equal(attrs.fontSize, 18);
+    for (const [key, value] of Object.entries(placement)) assert.equal(attrs[key], value);
+  }
+  // The displayed symbol is twice as large as its stored size at this zoom.
+  Object.assign(label.attributes, { referenceResolution: .5, fontSize: 9, haloSize: 1 });
+  const scaled = load('src/app/helper/saveMap.ts').generateExport();
+  const resaved = scaled.labels[0].attributes;
+  assert.deepEqual([resaved.fontSize, resaved.haloSize, resaved.referenceResolution], [9, 1, .5]);
+  assert.equal(load('src/lib/liteMap.ts').createLiteMapPayload(scaled).labels.features[0].properties.referenceResolution, .5);
+  label.attributes.referenceResolution = null;
+  assert.equal(load('src/app/helper/saveMap.ts').generateExport().labels[0].attributes.referenceResolution, null);
+});
+
+test('map API validates visibility flags and label placement and retains both on reload', async () => {
   const ownerId = new ObjectId();
   const mapId = new ObjectId();
   const map = { _id: mapId, ownerId, isPrivate: false, settings: {} };
@@ -169,13 +202,31 @@ test('map API validates visibility flags and retains category pins on save and r
   const route = load('src/app/api/maps/[id]/route.ts');
   const context = { params: Promise.resolve({ id: String(mapId) }) };
   const body = { userEmail: 'owner@example.test', polygons: [drawing('pin', 'Pinned', 'cat', { alwaysVisible: true })],
-    labels: [], events: [], categories: [category('cat', null, { alwaysVisible: true })],
+    labels: [{ attributes: { parentId: 'pin', text: 'North', fontSize: 18, offsetX: 12, offsetY: -26, rotation: -28, referenceResolution: .5,
+      showAtZoom: null, hideAtZoom: null, color: [0, 0, 0, 1], haloColor: [255, 255, 255, 1], haloSize: 1 },
+      geometry: { type: 'point', x: -120.425, y: 37.365, spatialReference: sr } }],
+    events: [], categories: [category('cat', null, { alwaysVisible: true })],
     settings: { zoom: 15, center: [-120, 37], constraints: null, featureLayers: [] } };
   const post = value => route.POST(new Request('http://localhost/api/maps/map', { method: 'POST', body: JSON.stringify(value) }), context);
   assert.equal((await post(body)).status, 200);
   const saved = await (await route.GET(new Request('http://localhost/api/maps/map'), context)).json();
   assert.equal(saved.categories[0].alwaysVisible, true);
   assert.equal(saved.polygons[0].attributes.alwaysVisible, true);
+  assert.deepEqual(saved.labels, body.labels);
+  const original = body.labels[0];
+  const stale = { ...original, geometry: { ...original.geometry, x: -120.424 },
+    attributes: { ...original.attributes, referenceResolution: undefined, offsetX: 0, showAtZoom: 17 } };
+  assert.equal((await post({ ...body, labels: [stale] })).status, 200);
+  assert.deepEqual(map.labels[0].attributes, original.attributes, 'older sketches preserve the new scaled placement');
+  assert.equal(map.labels[0].geometry.x, stale.geometry.x, 'the changed anchor still saves');
+  stale.attributes.referenceResolution = null;
+  assert.equal((await post({ ...body, labels: [stale] })).status, 200);
+  assert.deepEqual(map.labels[0], stale, 'an explicit opt-out restores fixed size');
+  for (const bad of [{ rotation: -361 }, { offsetX: '100' }, { offsetY: 2001 },
+    { referenceResolution: 0 }, { referenceResolution: -1 }, { referenceResolution: '1' }]) {
+    const label = body.labels[0];
+    assert.equal((await post({ ...body, labels: [{ ...label, attributes: { ...label.attributes, ...bad } }] })).status, 400);
+  }
   assert.equal((await post({ ...body, categories: [category('cat', null, { alwaysVisible: 'true' })] })).status, 400);
   assert.equal((await post({ ...body, polygons: [drawing('pin', 'Pinned', 'cat', { alwaysVisible: 'true' })] })).status, 400);
 });
@@ -227,6 +278,18 @@ test('readable location links and source-qualified event links encode names and 
   assert.deepEqual(sharing.graphicShareTarget({ id: 'old-id', name: location }), { location });
   assert.deepEqual(sharing.graphicShareTarget({ id: 'page-id', event_name: 'Showcase', sourceId: 'api-source', location }),
     { event: 'page-id', source: 'api-source' });
+});
+
+test('map links preserve the public viewer and deep link without sharing builder state or a local host', () => {
+  const { mapLink, PUBLIC_MAP_ORIGIN } = loader()('src/app/helper/mapSharing.ts');
+  const builder = new URL('https://maps.example/maps/abc?event=A%26B&source=feed&draft=1#private');
+  assert.equal(mapLink('abc', builder), 'https://maps.example/share/abc?event=A%26B&source=feed');
+  assert.equal(mapLink('abc', new URL('https://maps.example/page/abc?location=North%20Gate')),
+    'https://maps.example/page/abc?location=North+Gate');
+  assert.equal(mapLink('abc', new URL('http://localhost:5503/share/abc?utm_medium=ref')),
+    new URL('/share/abc', PUBLIC_MAP_ORIGIN).href);
+  assert.equal(mapLink('abc', new URL('http://127.0.0.1:3001/page/abc')),
+    new URL('/page/abc', PUBLIC_MAP_ORIGIN).href);
 });
 
 test('legacy sources default to Events; custom tabs persist independently of source order and item IDs', () => {
@@ -285,4 +348,93 @@ test('bulk visibility applies to the active content while calendar filters and a
   const { eventKey } = load('src/app/types/apiSources.ts');
   visibility.setMapLocationFocus('building', 'buildings', eventKey(events[0].attributes));
   assert.deepEqual(events.map(event => event.visible), [true, false, false], 'A shared event overrides date filters only for its qualified source and ID');
+});
+
+test('roof navigation opens only the current polygon without re-enabling automatic clicks while painting', async () => {
+  const previous = global.window;
+  const frames = [], finished = [], opened = [];
+  global.window = { requestAnimationFrame: f => frames.push(f), setTimeout: () => {} };
+  try {
+    const buildings = ['library', 'annex'].map(id => ({ attributes: { id }, visible: true,
+      geometry: { type: 'polygon', extent: { center: { x: id.length, y: 7 } } } }));
+    const view = {
+      extent: { clone: () => ({ expand(factor) { return { ...this, factor }; } }) },
+      popup: { close() {} }, popupEnabled: false,
+      goTo: extent => new Promise(resolve => {
+        assert.equal(extent.factor, 1.45);
+        assert.deepEqual([extent.xmin, extent.ymin, extent.xmax, extent.ymax], [0, 0, 30, 10]);
+        finished.push(resolve);
+      }),
+      openPopup: async options => opened.push(options),
+    };
+    const refs = { MapViewRef: { current: view }, finalizedLayerRef: { current: { graphics: buildings } } };
+    const { zoomToArea, openBuildingPopup } = loader({ '../arcgisRefs': refs })('src/app/components/map/sidebar/useMapDrawings.ts');
+    const zoom = (polygonId, needsSync) => zoomToArea({ polygonId, needsSync, vertices: [[30, 0], [10, 10], [0, 8]] });
+    const first = zoom('library'), second = zoom('annex');
+    finished[1]();
+    finished[0]();
+    await Promise.all([first, second]);
+    assert.equal(frames.length, 1);
+    frames.shift()();
+    assert.deepEqual(opened[0].features, [buildings[1]]);
+    assert.deepEqual(opened[0].location, buildings[1].geometry.extent.center);
+    assert.equal(view.popupEnabled, false);
+    for (const [id, stale] of [[undefined], ['missing'], ['annex', true]]) {
+      const p = zoom(id, stale);
+      finished.at(-1)();
+      await p;
+    }
+    buildings[0].visible = false;
+    assert.equal(openBuildingPopup('library'), false);
+    refs.finalizedLayerRef.beforeSketch = {};
+    assert.equal(openBuildingPopup('annex'), false);
+    assert.equal(frames.length, 0);
+  } finally { global.window = previous; }
+});
+
+test('manual zoom waits for a close-up and respects dismissal, the cursor, and listener cleanup', () => {
+  const { watchRoofZoom } = loader()('src/app/components/map/pixels/roofZoom.ts');
+  const events = new Map(), shown = [];
+  const listen = (name, fn) => { events.set(name, fn); return { remove: () => events.delete(name) }; };
+  const view = { width: 550, height: 800, resolution: 2, center: { x: 50, y: 40 }, toMap: p => p,
+    container: new EventTarget(), on: listen, watch: listen };
+  const roof = { polygonId: 'library', vertices: [[0, 0], [100, 0], [100, 80], [0, 80]] };
+  const stop = watchRoofZoom(view, () => [roof], id => { shown.push(id); return true; });
+  function settle(resolution) {
+    view.resolution = resolution;
+    events.get('stationary')(true);
+  }
+  const wheel = (resolution, x = 20) => {
+    events.get('mouse-wheel')({ x, y: 25 });
+    settle(resolution);
+  };
+  settle(.3);
+  settle(2);
+  wheel(1);
+  assert.deepEqual(shown, [], 'initial fit and distant views stay quiet');
+  view.center.x = 120;
+  wheel(.5);
+  wheel(.25);
+  assert.deepEqual(shown, ['library'], 'keep a dismissed popup closed while zooming further');
+  wheel(2);
+  wheel(.5, 130);
+  assert.deepEqual(shown, ['library'], 'outside the building');
+  events.get('double-click')({ x: 20, y: 25 });
+  settle(.25);
+  assert.deepEqual(shown, ['library', 'library']);
+  stop();
+  assert.equal(events.size, 0);
+});
+
+test('Pixel Loss supplies a local SVG view for each category and building and preserves custom icons', () => {
+  const { sidebarIcon } = require('../scripts/pixel-loss.cjs');
+  const svg = fs.readFileSync(path.join(root, 'public/assets/icons/pixel-loss.svg'), 'utf8');
+  const ids = [...svg.matchAll(/<view id="([^"]+)"/g)].map(m => m[1]);
+  assert.equal(new Set(ids).size, 59);
+  assert.equal(ids.filter(id => id.startsWith('place-roofs-')).length, 5);
+  assert.equal(ids.filter(id => id.startsWith('place-building-')).length, 54);
+  for (const id of ids) assert.equal(sidebarIcon({ id }).iconUrl, '/assets/icons/pixel-loss.svg#' + id);
+  const edited = { id: 'place-building-15', iconUrl: '/custom.png' };
+  assert.equal(sidebarIcon(edited), edited);
+  assert.equal(sidebarIcon({ id: 'other' }).iconUrl, undefined);
 });

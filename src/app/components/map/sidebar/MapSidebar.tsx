@@ -23,6 +23,7 @@ import {
   isGraphicEffectivelyVisible,
   isCategoryVisibilityLocked,
   isGraphicVisibilityLocked,
+  revealDrawing,
   subscribeVisibility,
   toggleCategoryVisibility,
   toggleItemVisibility,
@@ -31,6 +32,10 @@ import { useMapCategories } from "../categories/useMapCategories";
 import type { MapCategory } from "@/app/types/myTypes";
 import { isDrawingAdminVisibleInList, publicMapCategories } from "@/app/types/mapVisibility";
 import styles from "./MapSidebar.module.css";
+import { useMapAreas } from "@/app/context/MapContext";
+import { normalizeSearchText } from "@/app/helper/searchLocation";
+import { labelsLayerRef, settingsEvents } from "../arcgisRefs";
+import { zoomToArea } from "./useMapDrawings";
 import CopyLocationLinkButton from "./CopyLocationLinkButton";
 
 export type MapSidebarGraphic = {
@@ -166,6 +171,12 @@ export default function MapSidebar({
   includeAdminHiddenCategories = false,
 }: MapSidebarProps) {
   const categories = useMapCategories();
+  const areas = useMapAreas();
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState("all");
+  const term = normalizeSearchText(query);
+  const searching = !!term || kind !== "all";
+  const boundaries = useMemo(() => new Map(areas.map(a => [a.polygonId || "pixel:" + a.id, a])), [areas]);
   const [activeCategoryId, setActiveCategoryId] = useState(ROOT_CATEGORY_ID);
   const [, setVisibilityVersion] = useState(0);
 
@@ -216,22 +227,41 @@ export default function MapSidebar({
     );
   }, [activeCategoryId, visibleCategories]);
 
-  const directDrawings = useMemo(() => {
-    return [...drawings]
-      .filter((graphic) => {
-        const categoryId = resolveCategoryId(graphic.attributes?.categoryId);
-        return (
-          categoryId === activeCategoryId &&
-          (includeAdminHiddenCategories ||
-            isDrawingAdminVisibleInList(categories, graphic.attributes))
-        );
-      })
-      .sort(
-        (a, b) =>
-          (a.attributes?.order ?? 0) -
-          (b.attributes?.order ?? 0),
-      );
-  }, [activeCategoryId, categories, drawings, includeAdminHiddenCategories]);
+  const { directDrawings, labels } = useMemo(() => {
+    const labels = new Map<string, string>();
+    if (term) for (const graphic of labelsLayerRef.current?.graphics?.items ?? []) {
+      labels.set(graphic.attributes?.parentId, graphic.attributes?.text ?? "");
+    }
+    if (term) for (const area of areas) {
+      if (!area.polygonId && area.label) labels.set("pixel:" + area.id, area.label.text);
+    }
+    // Area-only records participate in navigation and visibility, but are
+    // never inserted into the graphics layer or the builder save payload.
+    const standalone: MapSidebarGraphic[] = areas.filter(a => !a.polygonId).map(a => ({
+      attributes: { id: "pixel:" + a.id, name: a.name }, geometry: { type: "boundary" },
+    }));
+    const directDrawings = [...drawings, ...standalone].filter(graphic => {
+      const attrs = graphic.attributes;
+      if (!includeAdminHiddenCategories && !isDrawingAdminVisibleInList(categories, attrs)) return false;
+      const id = attrs?.id ?? "";
+      const boundary = boundaries.get(id);
+      if (kind === "boundaries" && !boundary) return false;
+      if (kind === "polygons" && graphic.geometry?.type !== "polygon") return false;
+      if (!searching) return resolveCategoryId(attrs?.categoryId) === activeCategoryId;
+      return !term || [attrs?.name, labels.get(id), boundary?.name]
+        .some(name => name && normalizeSearchText(name).includes(term));
+    }).sort((a, b) => (a.attributes?.order ?? 0) - (b.attributes?.order ?? 0));
+    return { directDrawings, labels };
+  }, [activeCategoryId, categories, drawings, includeAdminHiddenCategories, areas, boundaries, kind, searching, term]);
+
+  function navigate(graphic: MapSidebarGraphic) {
+    const area = boundaries.get(graphic.attributes?.id ?? "");
+    if ((searching || area) && !isGraphicEffectivelyVisible(graphic)) revealDrawing(graphic);
+    // Event roofs carry an explicit lock state. Fit their actual footprint,
+    // including small buildings that would be hard to see at a fixed zoom.
+    if (area && (!area.polygonId || kind === "boundaries" || area.locked !== undefined)) void zoomToArea(area);
+    else onGoTo(graphic);
+  }
 
   const goBack = () => {
     setActiveCategoryId(getCategoryParentId(activeCategoryId));
@@ -245,13 +275,26 @@ export default function MapSidebar({
 
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      onGoTo(graphic);
+      navigate(graphic);
     }
   };
 
   return (
     <section className={styles.sidebarSection}>
-      {activeCategoryId !== ROOT_CATEGORY_ID && (
+      <div className={styles.search}>
+        <input type="search" aria-label="Search map items" placeholder="Search names and labels"
+          value={query} onChange={e => setQuery(e.target.value)} />
+        <select aria-label="Filter map items" value={kind} onChange={e => setKind(e.target.value)}>
+          <option value="all">All items</option>
+          <option value="polygons">Polygons</option>
+          <option value="boundaries">Pixel areas</option>
+        </select>
+      </div>
+      {searching && <div className={styles.searchStatus}>
+        <span role="status">{directDrawings.length} {directDrawings.length === 1 ? "match" : "matches"} across map</span>
+        <MapSidebarButton onClick={() => { setQuery(""); setKind("all"); }}>Clear</MapSidebarButton>
+      </div>}
+      {!searching && activeCategoryId !== ROOT_CATEGORY_ID && (
         <button type="button" className={styles.backButton} onClick={goBack}>
           <span className={styles.backChevron} aria-hidden="true" />
           Back
@@ -259,13 +302,13 @@ export default function MapSidebar({
       )}
 
       <div className={styles.header}>
-        <h3 className={styles.title}>{activeCategoryName}</h3>
+        <h3 className={styles.title}>{searching ? "Results" : activeCategoryName}</h3>
       </div>
 
       <div className={styles.divider} />
 
       <div className={styles.list} role="list">
-        {childCategories.map((category) => {
+        {!searching && childCategories.map((category) => {
           const ownVisible = getCategoryOwnVisibility(category.id);
           const effectiveVisible = isCategoryEffectivelyVisible(category.id);
           const adminVisible = isCategoryAdminVisibleValue(category);
@@ -336,7 +379,10 @@ export default function MapSidebar({
 
         {directDrawings.map((graphic, index) => {
           const id = itemId(graphic, index);
+          const area = boundaries.get(id);
+          const standalone = area && !area.polygonId;
           const name = graphic.attributes?.name ?? "Unnamed drawing";
+          const label = labels.get(id);
           const geometryType = graphic.geometry?.type ?? "unknown";
           const ownVisible = getItemOwnVisibility(id, graphic);
           const effectiveVisible = isGraphicEffectivelyVisible(graphic);
@@ -355,13 +401,14 @@ export default function MapSidebar({
               role="listitem"
               tabIndex={0}
               aria-label={`Go to ${name}`}
-              onClick={() => onGoTo(graphic)}
+              onClick={() => navigate(graphic)}
               onKeyDown={(event) => handleItemKeyDown(event, graphic)}
             >
               <div className={styles.itemTopLine}>
                 <div className={styles.itemLabel}>
-                  <IconSlot src={graphic.attributes?.iconUrl} fallback="I" />
+                  <IconSlot src={graphic.attributes?.iconUrl} fallback={area ? "▦" : "I"} />
                   <span>{name}</span>
+                  {area?.locked && <span className={styles.statusBadge}>Locked</span>}
                   {includeAdminHiddenCategories && graphic.attributes?.adminVisible === false && !locked && (
                     <span className={styles.statusBadge}>Hidden</span>
                   )}
@@ -371,14 +418,18 @@ export default function MapSidebar({
                   {onEditItem && (
                     <EditIconButton
                       label={`Edit ${name}`}
-                      onClick={() => onEditItem(graphic)}
+                      onClick={() => {
+                        if (!standalone) return onEditItem(graphic);
+                        navigate(graphic);
+                        settingsEvents.dispatchEvent(new CustomEvent("edit-pixel-areas", { detail: { areaId: area.id } }));
+                      }}
                     />
                   )}
 
-                  <CopyLocationLinkButton
+                  {!standalone && <CopyLocationLinkButton
                     name={name}
                     location={graphic.attributes?.name?.trim() || graphic.attributes?.id?.trim() || ""}
-                  />
+                  />}
 
                   <button
                     type="button"
@@ -397,15 +448,20 @@ export default function MapSidebar({
                 </div>
               </div>
 
-              {showItemType && (
-                <div className={styles.type}>{geometryType}</div>
+              {(showItemType || area || searching) && (
+                <div className={styles.type}>{area
+                  ? (area.polygonId ? "Polygon · " : "") + "Pixel area · " + area.pixelSize + " m"
+                  : geometryType}
+                  {label && label !== name && " · " + label}
+                  {searching && graphic.attributes?.categoryId && " · " + getCategoryName(graphic.attributes.categoryId)}
+                </div>
               )}
             </div>
           );
         })}
 
-        {childCategories.length === 0 && directDrawings.length === 0 && (
-          <div className={styles.empty}>No items here yet.</div>
+        {(searching || childCategories.length === 0) && directDrawings.length === 0 && (
+          <div className={styles.empty}>{searching ? "No matching map items." : "No items here yet."}</div>
         )}
       </div>
 

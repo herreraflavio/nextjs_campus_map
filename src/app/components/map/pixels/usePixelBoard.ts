@@ -15,6 +15,7 @@ export function usePixelBoard(open: boolean) {
   const [pending, setPending] = useState(false);
   const [clockOffset, setClockOffset] = useState(0);
   const request = useRef<AbortController | null>(null);
+  const cached = useRef<{ version: number; paint: PixelBoard["paint"]; ids: string } | null>(null);
   const writing = useRef(false);
   const url = pathFor(mapId);
   const user = session?.user?.email;
@@ -24,25 +25,61 @@ export function usePixelBoard(open: boolean) {
     const controller = new AbortController();
     request.current = controller;
     try {
-      const response = await fetch(url, { cache: "no-store", signal: controller.signal });
-      const data = await response.json();
+      const last = cached.current;
+      const get = (path: string) => fetch(path, { cache: "no-store", signal: controller.signal });
+      let response = await get(last ? url + "?since=" + last.version : url);
+      let data = await response.json();
+      const ids = (areas: PixelBoard["areas"]) => areas.map(a => a.id).join(",");
+      if (response.ok && data.unchanged) {
+        if (last && data.version === last.version && last.ids === ids(data.areas)) {
+          data.paint = last.paint;
+        } else {
+          // Visibility may also change through the polygon editor.
+          response = await get(url);
+          data = await response.json();
+        }
+      }
       if (!response.ok) throw new Error(data.error || "Could not load the pixel board.");
       if (controller.signal.aborted) return;
+      cached.current = data.event ? { version: data.version, paint: data.paint, ids: ids(data.areas) } : null;
       setBoard(data);
       setClockOffset(data.serverTime - Date.now());
       setError("");
     } catch (reason) {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Could not load the board.");
+    } finally {
+      if (request.current === controller) request.current = null;
     }
   }, [url]);
 
+  // A cursor frame only carries the board revision. Keep normal polling as
+  // a fallback and never interrupt a placement or an in-flight board read.
+  const onRevision = useCallback((version: number) => {
+    if (!document.hidden && !writing.current && !request.current && cached.current &&
+        version > cached.current.version) void load();
+  }, [load]);
+
   useEffect(() => {
+    cached.current = null;
     setBoard(null);
     if (status !== "loading") void load();
     return () => request.current?.abort();
   }, [user, status, load]);
 
   const hasAreas = !!board?.areas.length;
+  const event = board?.event;
+  // In addition to polling, refresh at the exact server-clock transition.
+  // Nobody needs to reopen the panel to unlock a building or regain a turn.
+  useEffect(() => {
+    if (!event || !board) return;
+    const at = Math.min(...[...Object.values(event.unlocks), event.startAt, event.whiteAt,
+      event.endAt, board.allowance?.nextAt ?? 0].filter(t => t > board.serverTime));
+    if (!Number.isFinite(at)) return;
+    const task = window.setTimeout(() => {
+      if (!document.hidden && !writing.current) void load();
+    }, Math.min(2_147_483_647, Math.max(50, at - Date.now() - clockOffset + 40)));
+    return () => window.clearTimeout(task);
+  }, [board, clockOffset, event, load]);
   useEffect(() => {
     if (status === "loading") return;
     const refresh = () => {
@@ -72,7 +109,9 @@ export function usePixelBoard(open: boolean) {
         if ([401, 403, 409, 429].includes(response.status)) await load();
         throw new Error(data.error || "Could not save the change.");
       }
-      if (method === "POST" && data.nextAt === 0) {
+      const crossedPhase = event && [...Object.values(event.unlocks), event.whiteAt, event.endAt]
+        .some(t => board.serverTime < t && t <= data.serverTime);
+      if (method === "POST" && !crossedPhase && (data.nextAt === 0 || data.allowance)) {
         // Back-to-back placements only need the cell confirmed by the server.
         // Polling still reconciles changes made by other people.
         setBoard(current => {
@@ -83,8 +122,9 @@ export function usePixelBoard(open: boolean) {
           else cells[key] = color;
           return {
             ...current,
+            ...(data.allowance && { allowance: data.allowance, serverTime: data.serverTime }),
             paint: { ...current.paint, [areaId]: cells },
-            nextAt: { ...current.nextAt, [areaId]: 0 },
+            nextAt: { ...current.nextAt, [areaId]: data.nextAt },
           };
         });
       } else {
@@ -99,5 +139,5 @@ export function usePixelBoard(open: boolean) {
       setPending(false);
     }
   }
-  return { board, user, pending, error, clockOffset, load, change };
+  return { board, user, pending, error, clockOffset, load, change, onRevision };
 }

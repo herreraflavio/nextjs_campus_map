@@ -1,0 +1,83 @@
+.panel.panel {
+  margin-left: -8px;
+  padding: 14px;
+  width: min(294px, calc(100vw - 48px));
+  box-sizing: border-box;
+  border-radius: 14px;
+  color: #192c41;
+  font: 14px/1.38 Arial, sans-serif;
+}
+.panel h2 { font-size: 17px; margin: 0 0 10px; }
+.choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.choices button {
+  --land: #eeece8;
+  --park: #88b689;
+  --road: white;
+  --water: #526e90;
+  --roof: #38b7cc;
+  position: relative;
+  color: inherit;
+  font: 600 12px/1.25 Arial, sans-serif;
+  cursor: pointer;
+  overflow: hidden;
+  border-radius: 9px;
+  background: white;
+  padding: 0;
+  border: 1px solid #cdd6df;
+}
+.choices [data-style="arcgis/dark-gray"] {
+  --land: #45484b;
+  --park: #343637;
+  --road: #727475;
+  --water: #252729;
+  --roof: #5b6064;
+}
+.choices [data-style="osm/standard"] {
+  --land: #f2ede2;
+  --park: #beddaa;
+  --road: #ffc879;
+  --water: #87cce2;
+  --roof: #bfa8a1;
+}
+.choices [data-style="arcgis/imagery/standard"] {
+  --land: #788462;
+  --park: #384f34;
+  --road: #bdb5a6;
+  --water: #284a59;
+  --roof: #d5cebf;
+}
+.choices button > svg:first-child { display: block; width: 100%; background: var(--land); }
+.choices span { display: block; padding: 8px 1px; }
+.choices button:hover, .choices button[aria-pressed="true"] {
+  background: #edf5ff;
+  color: #154d87;
+  border-color: #2156a0;
+}
+.choices button:focus-visible { outline: 2px solid #2156a0; outline-offset: 2px; }
+.choices .check {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  color: white;
+  background: #2156a0;
+  border: 2px solid white;
+  border-radius: 50%;
+  font-size: 17px;
+}
+.overlay {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  margin: 12px 0 0;
+  border-block: 1px solid #dee5ec;
+  font-weight: 600;
+  cursor: pointer;
+}
+.panel p { margin: 10px 0 0; font-size: 12px; color: #52667a; }
+.panel p[role="alert"] { color: #a72532; }

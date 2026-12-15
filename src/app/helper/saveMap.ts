@@ -386,11 +386,17 @@ export function generateExport(): {
         parentId: l.attributes.parentId,
         showAtZoom: l.attributes.showAtZoom ?? null,
         hideAtZoom: l.attributes.hideAtZoom ?? null,
-        fontSize: sym.font.size,
-        color: sym.color,
-        haloColor: sym.haloColor,
-        haloSize: sym.haloSize,
-        text: sym.text,
+        // A map-scaled symbol contains the current view's size. Persist its
+        // original measurements so opening and saving at a new zoom is lossless.
+        fontSize: l.attributes.referenceResolution ? l.attributes.fontSize : sym.font.size,
+        ...(l.attributes.referenceResolution !== undefined ? { referenceResolution: l.attributes.referenceResolution } : {}),
+        offsetX: l.attributes.offsetX ?? 0,
+        offsetY: l.attributes.offsetY ?? 0,
+        rotation: l.attributes.rotation ?? 0,
+        color: toRgbaArray(sym.color, [0, 0, 0, 1]),
+        haloColor: toRgbaArray(sym.haloColor, [255, 255, 255, 1]),
+        haloSize: l.attributes.referenceResolution ? l.attributes.haloSize ?? 2 : sym.haloSize,
+        text: sym.text ?? "",
       };
 
       const geom = {

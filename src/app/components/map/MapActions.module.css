@@ -1,0 +1,54 @@
+.dialog.dialog {
+  box-sizing: border-box;
+  width: min(408px, calc(100% - 32px));
+  margin: 16px;
+  padding: 20px;
+  border-radius: 14px;
+  color: #192c41;
+  font: 14px/1.45 Arial, sans-serif;
+}
+
+.dialog > * { flex-shrink: 0; }
+.heading, .buttons, .dialog button {
+  display: flex;
+  align-items: center;
+}
+
+.heading { justify-content: space-between; gap: 12px; }
+.heading h2 { margin: 0; font-size: 20px; }
+.dialog p { margin: 6px 0 0; color: #52667a; }
+.title { overflow-wrap: anywhere; }
+.dialog button {
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  color: #194c84;
+  background: #eff4fa;
+  border: none;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+.heading button { background: transparent; color: inherit; height: 32px; width: 32px; }
+.dialog input {
+  box-sizing: border-box;
+  margin: 15px 0 12px;
+  width: 100%;
+  padding: 11px;
+  border: 1px solid #bdc9d9;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: inherit;
+  font: inherit;
+}
+.buttons { gap: 8px; flex-wrap: wrap; }
+.buttons button { min-height: 42px; flex: 1 0 118px; }
+.dialog .primary { background: #1e548f; color: white; min-height: 42px; }
+.dialog :is(button, a):hover { filter: brightness(.94); }
+.dialog :is(button, input, a):focus-visible { outline: 2px solid #265ca7; outline-offset: 2px; }
+.dialog p[role="status"]:empty { margin: 0; }
+.dialog p[role="status"]:not(:empty) { margin-top: 10px; text-align: center; }
+@media (max-width: 768px) {
+  .dialog input { font-size: 16px; }
+}

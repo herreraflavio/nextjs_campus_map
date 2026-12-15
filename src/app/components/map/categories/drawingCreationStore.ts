@@ -9,6 +9,7 @@ export type PendingDrawingCreation = {
   geometryType: DrawableGeometryType;
   adminVisible?: boolean;
   alwaysVisible?: boolean;
+  pixelSetup?: boolean;
 };
 
 let pendingCreation: PendingDrawingCreation | null = null;
@@ -30,6 +31,7 @@ export function requestDrawingCreation(
     geometryType: normalizeGeometryType(creation.geometryType),
     adminVisible: creation.adminVisible !== false,
     alwaysVisible: creation.alwaysVisible === true,
+    pixelSetup: creation.geometryType === "polygon" && creation.pixelSetup === true,
   };
 
   drawingCreationEvents.dispatchEvent(

@@ -7,9 +7,17 @@ export type PixelArea = {
   pixelSize: number;
   cooldownSeconds: number;
   cooldownEnabled?: boolean;
+  polygonId?: string;
+  label?: import("./mapLabel").MapLabel | null;
+  borderWidth?: number;
+  // Computed from the current polygon. Never persisted as board configuration.
+  needsSync?: boolean;
+  locked?: boolean;
 };
 export type Paint = Record<string, string>;
 export type PixelBoard = {
+  event?: import("./pixelEvent").PixelEvent;
+  allowance?: import("./pixelEvent").Allowance;
   areas: PixelArea[];
   paint: Record<string, Paint>;
   nextAt: Record<string, number>;
@@ -22,6 +30,32 @@ export const DEFAULT_COOLDOWN = 60;
 export const MAX_VERTICES = 128;
 export const COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
 const EARTH_RADIUS = 6378137;
+
+// Sketch closes the ring by repeating its first point. The paint grid is
+// always an open ring in Web Mercator. Never flatten islands or holes.
+export function polygonVertices(geometry: { type?: string; rings?: number[][][];
+  spatialReference?: { wkid?: number } } | null | undefined): XY[] | null {
+  if (geometry?.type !== "polygon" || geometry.rings?.length !== 1) return null;
+  const wkid = geometry.spatialReference?.wkid ?? 3857;
+  if (![3857, 102100, 102113, 4326].includes(wkid)) return null;
+  const points: XY[] = [];
+  for (const p of geometry.rings[0]) {
+    if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return null;
+    const [x, y] = p;
+    points.push(wkid === 4326 ? [x * Math.PI * EARTH_RADIUS / 180,
+      Math.asinh(Math.tan(y * Math.PI / 180)) * EARTH_RADIUS] : [x, y]);
+  }
+  if (points.length && samePoint(points[0], points[points.length - 1])) points.pop();
+  return points.length >= 3 && points.every(isPoint) ? points : null;
+}
+
+const samePoint = (a: XY, b: XY) => Math.abs(a[0] - b[0]) < 1e-5 && Math.abs(a[1] - b[1]) < 1e-5;
+export function sameBoundary(a: XY[], b: XY[] | null) {
+  if (!b || a.length !== b.length) return false;
+  const start = b.findIndex(p => samePoint(p, a[0]));
+  return start >= 0 && [1, -1].some(direction => a.every((p, i) =>
+    samePoint(p, b[(start + i * direction + b.length) % b.length])));
+}
 
 // Older areas have only a duration, with zero meaning no wait.
 export function cooldownSecondsFor(area: PixelArea) {
@@ -110,6 +144,7 @@ function hasCell(area: PixelArea) {
 }
 
 export function areaError(area: PixelArea, others: PixelArea[]): string | null {
+  if (area.borderWidth !== undefined && (!Number.isFinite(area.borderWidth) || area.borderWidth < 0 || area.borderWidth > 12)) return "Use a border width from 0 to 12 px.";
   if (typeof area.name !== "string" || !area.name.trim() || area.name.length > 64) return "Give the area a name of up to 64 characters.";
   if (!Number.isFinite(area.pixelSize) || area.pixelSize < 0.1 || area.pixelSize > 10000) return "Use a pixel size between 0.1 and 10,000 meters.";
   if (!Number.isInteger(area.cooldownSeconds) || area.cooldownSeconds < 0 || area.cooldownSeconds > 604800) return "Use a whole number of seconds from 0 to 604800.";

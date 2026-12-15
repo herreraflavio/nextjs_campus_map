@@ -310,6 +310,10 @@ function labelToFeature(label: SavedLabel, index: number): Feature | null {
       parentId: attributes.parentId ?? null,
       text: attributes.text ?? "",
       fontSize: isFiniteNumber(attributes.fontSize) ? attributes.fontSize : 12,
+      offsetX: isFiniteNumber(attributes.offsetX) ? attributes.offsetX : 0,
+      offsetY: isFiniteNumber(attributes.offsetY) ? attributes.offsetY : 0,
+      rotation: isFiniteNumber(attributes.rotation) ? attributes.rotation : 0,
+      ...(isFiniteNumber(attributes.referenceResolution) ? { referenceResolution: attributes.referenceResolution } : {}),
       textColor: rgbString(textColor),
       haloColor: rgbString(haloColor),
       haloWidth: isFiniteNumber(attributes.haloSize)

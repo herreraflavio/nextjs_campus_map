@@ -22,6 +22,7 @@ import { useSession } from "next-auth/react";
 import { useMapId } from "@/app/context/MapContext";
 import { captureMapHydrationGuard, getMapHydrationStatus, waitForMapHydration } from "../mapHydration";
 import { yieldMapWork } from "../hydrateGraphics";
+import { labelSymbol } from "@/app/types/mapLabel";
 import { saveMapToServer } from "@/app/helper/saveMap";
 import {
   clearPendingDrawingCreation,
@@ -51,6 +52,7 @@ type DrawableSymbolAutocast =
   | SimpleMarkerAutocast;
 
 export default function ToggleSketchTool() {
+  const setupPolygon = useRef<string | null>(null);
   const sketchRef = useRef<any>(null);
   const [active, setActive] = useState(false);
   const activeRef = useRef(false);
@@ -129,13 +131,12 @@ export default function ToggleSketchTool() {
   };
 
   const buildPolygonSymbol = (
-    _g: any,
+    g: any,
     color: number[],
   ): SimpleFillAutocast => ({
     type: "simple-fill",
     color,
-    // outline: { color, width: 1 },
-    outline: { color: [0, 0, 0, 1], width: 2 },
+    outline: g.symbol?.outline?.clone?.() ?? { color: [0, 0, 0, 1], width: 2 },
   });
 
   const buildPolylineSymbol = (
@@ -264,15 +265,8 @@ export default function ToggleSketchTool() {
 
     return new Graphic({
       geometry: pt,
-      symbol: {
-        type: "text",
-        text: labelText,
-        color: "black",
-        haloColor: "white",
-        haloSize: "2px",
-        font: { size: 12, family: "sans-serif", weight: "bold" },
-      },
-      attributes: { id: `label-${parentId}`, parentId, name: labelText },
+      symbol: labelSymbol({ text: labelText, fontSize: 12 }),
+      attributes: { id: `label-${parentId}`, parentId, text: labelText, fontSize: 12 },
     });
   };
 
@@ -535,6 +529,7 @@ export default function ToggleSketchTool() {
               labelMap.current.set(id, label);
             }
 
+            if (pending?.pixelSetup && geomType === "polygon") setupPolygon.current = id;
             pendingCreationRef.current = null;
             clearPendingDrawingCreation();
           });
@@ -654,6 +649,8 @@ export default function ToggleSketchTool() {
       );
     });
 
+    pendingCreationRef.current = null;
+    clearPendingDrawingCreation();
     editingLayerRef.current!.removeAll();
     finalizedLayerRef.beforeSketch = null;
     settingsEvents.dispatchEvent(new Event("sketch-mode"));
@@ -665,7 +662,9 @@ export default function ToggleSketchTool() {
 
     if (userEmail) {
       const s = settingsRef.current!;
-      saveMapToServer(mapId, userEmail, {
+      const polygonId = setupPolygon.current;
+      setupPolygon.current = null;
+      const save = saveMapToServer(mapId, userEmail, {
         zoom: s.zoom,
         center: [s.center.x, s.center.y] as [number, number],
         constraints: s.constraints,
@@ -674,6 +673,13 @@ export default function ToggleSketchTool() {
         baseMap: s.baseMap,
         apiSources: s.apiSources,
       });
+      if (polygonId && finalLayer.graphics.some((g: any) => g.attributes?.id === polygonId)) {
+        void save.then(saved => {
+          if (finalizedLayerRef.current !== finalLayer || finalizedLayerRef.beforeSketch) return;
+          if (saved) settingsEvents.dispatchEvent(new CustomEvent("edit-pixel-areas", { detail: { polygonId } }));
+          else window.alert("The polygon could not be saved. Save it before setting up pixel painting.");
+        });
+      }
     }
 
     if (sketchRef.current) {

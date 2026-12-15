@@ -8,6 +8,7 @@ import {
   eventsLayerRef,
 } from "../arcgisRefs";
 import { eventKey } from "@/app/types/apiSources";
+import { labelSymbol } from "@/app/types/mapLabel";
 import {
   getCategoryParentId,
   getCategories,
@@ -15,6 +16,13 @@ import {
   resolveCategoryId,
 } from "./categoryStore";
 import { isCategoryAlwaysVisibleInList, isDrawingAlwaysVisibleInList } from "@/app/types/mapVisibility";
+
+let canvasLabels = new Set<string>();
+export function setCanvasLabels(ids: string[]) {
+  if (ids.length === canvasLabels.size && ids.every(id => canvasLabels.has(id))) return;
+  canvasLabels = new Set(ids);
+  applyMapVisibility();
+}
 
 const categoryOwnVisibility = new Map<string, boolean>();
 const itemOwnVisibility = new Map<string, boolean>();
@@ -81,6 +89,7 @@ function zoomAllowsLabel(label: any, zoom: number): boolean {
 }
 
 export function resetMapVisibility(): void {
+  canvasLabels.clear();
   categoryOwnVisibility.clear();
   itemOwnVisibility.clear();
   eventOwnVisibility.clear();
@@ -268,7 +277,11 @@ export function applyMapVisibility(zoom = MapViewRef.current?.zoom ?? 0): void {
         ? getItemOwnVisibility(id)
         : true;
 
-    label.visible = parentVisible && zoomAllowsLabel(label, zoom);
+    label.visible = parentVisible && !(id && canvasLabels.has(id)) && zoomAllowsLabel(label, zoom);
+    if (label.visible && label.attributes?.referenceResolution) {
+      const view = MapViewRef.current;
+      label.symbol = labelSymbol(label.attributes, view?.resolution, view?.rotation);
+    }
   });
 
   graphicsArray(spriteLayerRef.current).forEach((graphic) => {

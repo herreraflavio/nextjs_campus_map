@@ -1,23 +1,36 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import PersonOutlineIcon from "@mui/icons-material/PersonOutline";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import BackspaceOutlinedIcon from "@mui/icons-material/BackspaceOutlined";
 import CloseIcon from "@mui/icons-material/Close";
 import CheckIcon from "@mui/icons-material/Check";
 import {
-  contains, cooldownSecondsFor, gridFor, MAX_VERTICES, pickCell, type PixelArea, type XY,
+  contains, cooldownSecondsFor, MAX_VERTICES, pickCell, polygonVertices, sameBoundary,
+  type PixelArea, type XY,
 } from "@/app/types/pixelGrid";
-import { MapViewRef, finalizedLayerRef, settingsEvents } from "../arcgisRefs";
+import { finalizedLayerRef, settingsEvents } from "../arcgisRefs";
+import { usePublishAreas } from "@/app/context/MapContext";
+import { requestDrawingCreation } from "../categories/drawingCreationStore";
+import { isGraphicEffectivelyVisible, revealDrawing, setCanvasLabels, subscribeVisibility } from "../categories/categoryVisibility";
+import { zoomToArea, useFinalizedDrawings } from "../sidebar/useMapDrawings";
+import { normalizeSearchText } from "@/app/helper/searchLocation";
+import MapActions from "../MapActions";
 import AreaForm from "./AreaForm";
 import MapAccount from "./MapAccount";
 import PixelCanvas from "./PixelCanvas";
 import { usePixelBoard } from "./usePixelBoard";
+import { EVENT_COLORS, eventDate, phaseAt, WHITE, type Allowance, type PixelEvent } from "@/app/types/pixelEvent";
+import EventBanner from "./EventBanner";
+import EventManager, { type Archive } from "./EventManager";
 import styles from "./MapCommunity.module.css";
 
 export type CommunityPanel = "account" | "pixels" | null;
 type Props = {
+  title: string;
+  isPrivate: boolean;
+  drawingsReady: boolean;
   panel: CommunityPanel;
   open: (panel: CommunityPanel) => void;
   builder: boolean;
@@ -32,18 +45,24 @@ function cooldownLabel(area: PixelArea) {
   return seconds ? seconds + " sec cooldown" : "Cooldown off";
 }
 
-function zoomToArea(area: PixelArea) {
-  const view = MapViewRef.current as __esri.MapView;
-  const { left, bottom, right, top } = gridFor(area);
-  const extent = view.extent.clone();
-  Object.assign(extent, { xmin: left, xmax: right, ymin: bottom, ymax: top });
-  void view.goTo(extent.expand(1.45)).catch(err => {
-    if (err.name !== "AbortError") console.warn("Could not zoom to the painting area.", err);
-  });
+function PixelBalance({ event, allowance, offset }: { event: PixelEvent; allowance?: Allowance; offset: number }) {
+  const [now, setNow] = useState(Date.now);
+  const pending = allowance?.refills.filter(t => t > now + offset) ?? [];
+  const first = pending[0];
+  useEffect(() => {
+    if (!first) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, first - Date.now() - offset + 5));
+    return () => window.clearTimeout(timer);
+  }, [first, offset]);
+  return <div className={styles.allowance}>
+    <strong>{event.limit - pending.length} / {event.limit} pixels ready</strong>
+    <span>{event.seconds}s refill · All roofs</span>
+  </div>;
 }
 
-function PlaceButton({ nextAt, offset, disabled, erasing, overwrite, place }: {
+function PlaceButton({ nextAt, offset, disabled, erasing, overwrite, place, showReady }: {
   nextAt: number; offset: number; disabled: boolean; erasing: boolean; overwrite: boolean; place: () => void;
+  showReady: boolean;
 }) {
   const [now, setNow] = useState(Date.now);
   const remaining = Math.max(0, Math.ceil((nextAt - now - offset) / 1000));
@@ -58,10 +77,10 @@ function PlaceButton({ nextAt, offset, disabled, erasing, overwrite, place }: {
     .map(n => String(n).padStart(2, "0")).slice(remaining >= 3600 ? 0 : 1).join(":");
   return (
     <>
-      <div className={styles.timer}>
+      {(waiting || showReady) && <div className={styles.timer}>
         {waiting ? <>Next pixel in <b>{clock}</b> · {new Date(nextAt).toLocaleTimeString()}</>
           : erasing ? "Ready to erase" : "Ready to paint"}
-      </div>
+      </div>}
       <button className={styles.primary} data-erase={erasing} disabled={waiting || disabled} onClick={place}>
         {erasing ? "Remove pixel" : overwrite ? "Replace pixel" : "Place pixel"}
       </button>
@@ -69,13 +88,22 @@ function PlaceButton({ nextAt, offset, disabled, erasing, overwrite, place }: {
   );
 }
 
-export default function MapCommunity({ panel, open, builder }: Props) {
+export default function MapCommunity({ panel, open, builder, title, isPrivate, drawingsReady }: Props) {
   const painting = panel === "pixels";
-  const { board, error, user, pending, clockOffset, load, change } = usePixelBoard(painting);
+  const { board, error, user, pending, clockOffset, load, change, onRevision } = usePixelBoard(painting);
   const [screen, setScreen] = useState<"paint" | "areas" | "draw" | "edit">("paint");
   const [sketching, setSketching] = useState(!!finalizedLayerRef.beforeSketch);
   const [areaId, setAreaId] = useState("");
   const [editingId, setEditingId] = useState("");
+  const [polygonId, setPolygonId] = useState("");
+  const [search, setSearch] = useState("");
+  const [preview, setPreview] = useState<Pick<PixelArea, "label" | "borderWidth"> | null>(null);
+  const publish = usePublishAreas();
+  const drawings = useFinalizedDrawings();
+  const [, redraw] = useState(0);
+  useEffect(() => subscribeVisibility(() => redraw(n => n + 1)), []);
+  useEffect(() => { publish(board?.areas ?? []); }, [board?.areas, publish]);
+  useEffect(() => () => { publish([]); setCanvasLabels([]); }, [publish]);
   const [vertices, setVertices] = useState<XY[]>([]);
   // Session changes reload the board. Keep the selected cell across sign-in,
   // but never submit it against a grid that the owner has since changed.
@@ -85,13 +113,46 @@ export default function MapCommunity({ panel, open, builder }: Props) {
   const [message, setMessage] = useState("");
   const [resume, setResume] = useState(false);
   const owner = builder && board?.canManage;
+  const [archive, setArchive] = useState<Archive | null>(null);
+  const event = board?.event;
+  const phase = board && event ? phaseAt(event, board.serverTime) : null;
+  const live = phase !== "waiting" && phase !== "closed";
+  const palette = event ? phase === "white" ? [WHITE] : EVENT_COLORS : colors;
+  const ink = event && !palette.includes(color) ? phase === "white" ? WHITE : EVENT_COLORS[2] : color;
+  const canErase = !event || owner;
+  const snapshot = event && owner && painting && screen === "areas" ? archive : null;
+  const paint = snapshot?.paint ?? board?.paint;
   const drawing = screen === "draw";
   const areas = board?.areas ?? [];
-  const active = areas.find(a => a.id === areaId) ?? areas[0];
-  const editing = areas.find(a => a.id === editingId);
-  const point = selection && selection.version === board?.configVersion ? selection.point : null;
+  const linked = useMemo(() => new Map(drawings.filter(g => g.geometry?.type === "polygon")
+    .map(g => [g.attributes?.id, g])), [drawings]);
+  const editing = areas.find(a => a.id === editingId) ?? areas.find(a => !!polygonId && a.polygonId === polygonId);
+  const sourceId = polygonId || editing?.polygonId;
+  const source = sourceId ? linked.get(sourceId) : undefined;
+  const ring = sourceId ? polygonVertices(source?.geometry) ?? [] : editing?.vertices ?? vertices;
+  const matches = (a: PixelArea) => normalizeSearchText([a.name, a.label?.text,
+    a.polygonId && linked.get(a.polygonId)?.attributes?.name].filter(Boolean).join(" ")).includes(normalizeSearchText(search));
+  const available = areas.filter(a => !a.needsSync && (!a.polygonId ||
+    sameBoundary(a.vertices, polygonVertices(linked.get(a.polygonId)?.geometry))));
+  const unlocked = available.filter(a => !a.locked);
+  const active = unlocked.find(a => a.id === areaId) ?? unlocked[0];
+  const visible = available.filter(a => isGraphicEffectivelyVisible(a.polygonId
+    ? linked.get(a.polygonId) : { attributes: { id: "pixel:" + a.id } }));
+  const previewing = painting && screen === "edit" && preview;
+  const display = visible.filter(a => !previewing || a.id !== editing?.id);
+  if (previewing && ring.length) {
+    // A changed bounding box has a different grid origin. Never draw old
+    // cell indices on the new outline before the owner confirms the resize.
+    const id = editing && sameBoundary(editing.vertices, ring) ? editing.id : "preview";
+    display.push({ id, name: editing?.name ?? "", polygonId: sourceId,
+      vertices: ring, pixelSize: editing?.pixelSize ?? 5, cooldownSeconds: 0, ...preview });
+  }
+  const canvasIds = display.flatMap(a => a.polygonId ? [a.polygonId] : []);
+  useEffect(() => { setCanvasLabels(sketching ? [] : canvasIds); });
+  const point = selection && selection.version === board?.configVersion &&
+    active?.id === areaId && visible.includes(active) ? selection.point : null;
   const cell = point && active ? pickCell(active, point) : null;
-  const currentColor = active && cell ? board?.paint[active.id]?.[cell.key] : undefined;
+  const currentColor = active && cell ? paint?.[active.id]?.[cell.key] : undefined;
 
   useEffect(() => {
     const sync = () => setSketching(!!finalizedLayerRef.beforeSketch);
@@ -99,25 +160,38 @@ export default function MapCommunity({ panel, open, builder }: Props) {
     return () => settingsEvents.removeEventListener("sketch-mode", sync);
   }, []);
   useEffect(() => {
-    if (!builder || sketching) return;
-    const manage = () => {
-      setScreen("areas");
+    if (!builder) return;
+    const manage = (request: Event) => {
+      if (finalizedLayerRef.beforeSketch) return;
+      const detail = (request as CustomEvent<{ polygonId?: string; areaId?: string }>).detail;
+      setScreen(!event && (detail?.polygonId || detail?.areaId) ? "edit" : "areas");
+      setArchive(null);
+      setPolygonId(detail?.polygonId ?? "");
+      setEditingId(detail?.areaId ?? "");
+      setSearch("");
       setVertices([]);
       setMessage("");
       open("pixels");
       void load();
     };
     settingsEvents.addEventListener("edit-pixel-areas", manage);
+    return () => settingsEvents.removeEventListener("edit-pixel-areas", manage);
+  }, [builder, open, load, event]);
+  useEffect(() => {
+    if (!builder || sketching) return;
     settingsEvents.dispatchEvent(new CustomEvent("pixel-editor-ready", { detail: true }));
     return () => {
-      settingsEvents.removeEventListener("edit-pixel-areas", manage);
       settingsEvents.dispatchEvent(new CustomEvent("pixel-editor-ready", { detail: false }));
     };
-  }, [builder, open, load, sketching]);
+  }, [builder, sketching]);
   const canManage = board?.canManage;
   useEffect(() => {
     if (canManage === false) setScreen("paint");
   }, [canManage]);
+  useEffect(() => {
+    if (!canErase) setErasing(false);
+    if (!painting) setArchive(null);
+  }, [canErase, painting]);
 
   function pick(p: XY) {
     if (drawing) {
@@ -126,7 +200,12 @@ export default function MapCommunity({ panel, open, builder }: Props) {
       setMessage("");
       return;
     }
-    const area = areas.find(a => contains(a.vertices, p));
+    const area = visible.find(a => contains(a.vertices, p));
+    if (area?.locked && event) {
+      setSelection(null);
+      setMessage(area.name + " opens " + eventDate(event.unlocks[area.id]) + ".");
+      return;
+    }
     if (!board || !area || !pickCell(area, p)) {
       setSelection(null);
       setMessage("Pick a cell with its center inside a blue boundary.");
@@ -142,7 +221,11 @@ export default function MapCommunity({ panel, open, builder }: Props) {
     setSelection(null);
     setMessage("");
     const area = areas.find(a => a.id === id);
-    if (area) zoomToArea(area);
+    if (area) {
+      const graphic = area.polygonId ? linked.get(area.polygonId) : { attributes: { id: "pixel:" + id } };
+      if (graphic && !isGraphicEffectivelyVisible(graphic)) revealDrawing(graphic);
+      zoomToArea(area);
+    }
   }
 
   function chooseColor(value: string) {
@@ -152,9 +235,9 @@ export default function MapCommunity({ panel, open, builder }: Props) {
   }
 
   async function place() {
-    if (!active || !point || !cell || (erasing && !currentColor)) return;
+    if (!live || !active || !point || !cell || (erasing && (!currentColor || !canErase))) return;
     setMessage("");
-    const edit = erasing ? { action: "erase", color: currentColor } : { color };
+    const edit = erasing ? { action: "erase", color: currentColor } : { color: ink };
     if (await change("POST", { areaId: active.id, point, ...edit })) {
       setMessage(erasing ? "Pixel removed." : currentColor ? "Pixel replaced." : "Pixel placed.");
       setSelection(null);
@@ -164,6 +247,7 @@ export default function MapCommunity({ panel, open, builder }: Props) {
   function show(next: CommunityPanel) {
     setMessage("");
     setResume(false);
+    setSearch("");
     if (next === "pixels") {
       setScreen("paint");
       setVertices([]);
@@ -177,11 +261,13 @@ export default function MapCommunity({ panel, open, builder }: Props) {
     setMessage("");
     setVertices([]);
     setEditingId("");
+    setPolygonId("");
+    setSearch("");
   }
 
-  const heading = panel === "account" ? "Map account" : screen === "areas" ? "Pixel areas" :
-    drawing ? "Draw boundary" : screen === "edit" ? (editingId ? "Edit area" : "New area") : "Paint a pixel";
-  const showGrid = painting && !sketching;
+  const heading = panel === "account" ? "Map account" : screen === "areas" ? event ? "Event settings" : "Pixel areas" :
+    drawing ? "Draw boundary" : screen === "edit" ? (editing ? "Edit area" : "New area") : "Paint a pixel";
+  const showGrid = painting && !sketching && (!event || (screen === "paint" && live && !!active));
   function pixelHint() {
     if (!cell) return erasing ? "Tap a painted pixel to remove it." : "Choose a color and tap a pixel inside a blue area.";
     const label = "Cell " + (cell.col + 1) + ", " + (cell.row + 1);
@@ -191,21 +277,28 @@ export default function MapCommunity({ panel, open, builder }: Props) {
 
   return (
     <>
+      {event && board && <EventBanner event={event} areas={available} offset={clockOffset}
+        paint={board.paint} onRevision={onRevision} archived={!!snapshot}
+        ready={drawingsReady} hidden={sketching} quiet={!!panel} />}
       {board && (areas.length > 0 || showGrid) && (
-        <PixelCanvas board={board} painting={showGrid} draft={showGrid ? vertices : []}
+        <PixelCanvas board={{ ...board, paint: paint ?? {}, areas: display }} painting={showGrid && screen !== "edit"}
+          labelClicks={!!event && !sketching && (!panel || showGrid)} draft={showGrid ? vertices : []}
           point={showGrid && screen === "paint" ? point : null} selectedId={active?.id}
           onPick={showGrid && !pending && ((drawing && owner) || (screen === "paint" && !!active)) ? pick : null} />
       )}
-      <div className={styles.actions} hidden={sketching}>
+      <div className={styles.actions} data-event={!!event} hidden={sketching}>
         <button aria-label="Map profile" aria-expanded={panel === "account"} title="Map profile"
           onClick={() => show(panel === "account" ? null : "account")}>
           <PersonOutlineIcon />{user && <span className={styles.online} />}
         </button>
         <button aria-label="Paint a pixel" title="Paint a pixel" aria-expanded={painting}
           onClick={() => show(painting ? null : "pixels")}><EditOutlinedIcon /></button>
+        <MapActions title={snapshot ? title + " v" + snapshot.version : title} isPrivate={isPrivate}
+          board={board ? { ...board, paint: paint ?? {}, areas: visible } : null}
+          loading={!drawingsReady || pending || (!board && !error)} />
       </div>
       {panel && (
-        <section className={styles.panel} aria-label={heading} hidden={sketching}
+        <section className={styles.panel} data-event={!!event} aria-label={heading} hidden={sketching}
           onKeyDown={e => { if (e.key === "Escape") show(null); }}>
           <div className={styles.heading}>
             <h2>{heading}</h2>
@@ -217,51 +310,80 @@ export default function MapCommunity({ panel, open, builder }: Props) {
               {error && <p role="alert">{error} <button className={styles.link} onClick={() => void load()}>Refresh</button></p>}
               {board && screen === "paint" && (
                 <>
-                  {active ? (
+                  {event && !live ? (
+                    <p>{phase === "waiting" ? "Painting opens " + eventDate(event.startAt) + "." :
+                      "Painting has closed. You can still explore and export the final artwork."}</p>
+                  ) : active ? (
                     <>
+                      {event && <PixelBalance event={event} allowance={board.allowance} offset={clockOffset} />}
+                      {unlocked.length > 4 && <input type="search" aria-label="Search painting areas" placeholder="Search painting areas" value={search}
+                        onChange={e => setSearch(e.target.value)} />}
+                      {search && <div className={styles.results}>
+                        {unlocked.filter(matches).map(a => <button key={a.id} className={styles.link}
+                          onClick={() => { choose(a.id); setSearch(""); }}>{a.name}</button>)}
+                        {!unlocked.some(matches) && <p>No matching open areas.</p>}
+                      </div>}
                       <div className={styles.row}>
                         <select aria-label="Painting area" value={active.id} onChange={e => choose(e.target.value)}>
-                          {areas.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                          {unlocked.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
                         </select>
-                        <button className={styles.link} onClick={() => zoomToArea(active)}>Zoom to area</button>
+                        <button className={styles.link} onClick={() => choose(active.id)}>Zoom to area</button>
                       </div>
-                      <p>{active.pixelSize} m pixels · {cooldownLabel(active)}</p>
-                      <div className={styles.palette} role="group" aria-label="Pixel color">
-                        {colors.map(value => <button key={value} title={value} aria-label={"Color " + value}
-                          aria-pressed={!erasing && color === value} onClick={() => chooseColor(value)}
-                          style={{ background: value }}>{!erasing && color === value && <CheckIcon fontSize="small" />}</button>)}
+                      <p>{active.pixelSize} m pixels · {event ? phase === "white" ? "White only" :
+                        unlocked.length + " of " + areas.length + " roofs open" : cooldownLabel(active)}</p>
+                      <div className={styles.palette} data-event={!!event} role="group" aria-label="Pixel color">
+                        {palette.map(value => <button key={value} title={value} aria-label={"Color " + value}
+                          aria-pressed={!erasing && ink === value} onClick={() => chooseColor(value)}
+                          style={{ background: value }}>{!erasing && ink === value && <CheckIcon fontSize="small" />}</button>)}
                       </div>
-                      <div className={styles.row}>
-                        <label className={styles.custom}>Custom color<input type="color" value={color}
-                          onClick={() => chooseColor(color)} onChange={e => chooseColor(e.target.value)} /></label>
+                      {canErase && <div className={styles.row}>
+                        {!event && <label className={styles.custom}>Custom color<input type="color" value={color}
+                          onClick={() => chooseColor(color)} onChange={e => chooseColor(e.target.value)} /></label>}
                         <button className={styles.eraser} aria-pressed={erasing} disabled={pending}
                           onClick={() => { setErasing(!erasing); setMessage(""); }}>
                           <BackspaceOutlinedIcon fontSize="small" /> Eraser
                         </button>
-                      </div>
+                      </div>}
                       <p aria-live="polite">{message || pixelHint()}</p>
-                      {user ? <PlaceButton nextAt={board.nextAt[active.id] ?? 0} offset={clockOffset}
-                        disabled={pending || !cell || (erasing && !currentColor)}
-                        erasing={erasing} overwrite={!!currentColor} place={place} /> :
-                        <button className={styles.primary} onClick={() => { setResume(true); open("account"); }}>
-                          {erasing ? "Sign in to erase" : "Sign in to paint"}
-                        </button>}
+                      <div className={styles.submit}>
+                        {user ? <PlaceButton nextAt={board.allowance?.nextAt ?? board.nextAt[active.id] ?? 0} offset={clockOffset}
+                          disabled={pending || !cell || (erasing && !currentColor)} showReady={!event}
+                          erasing={erasing} overwrite={!!currentColor} place={place} /> :
+                          <button className={styles.primary} onClick={() => { setResume(true); open("account"); }}>
+                            {erasing ? "Sign in to erase" : "Sign in to paint"}
+                          </button>}
+                      </div>
                     </>
                   ) : <p>{owner ? "Draw a boundary to let people paint on this map." : "The owner hasn’t opened a painting area yet."}</p>}
-                  {owner && <button className={styles.secondary} onClick={areaList}>Manage pixel areas</button>}
+                  {owner && <button className={styles.secondary} onClick={areaList}>{event ? "Event settings & history" : "Manage pixel areas"}</button>}
                 </>
               )}
-              {owner && screen === "areas" && (
+              {owner && screen === "areas" && event && <>
+                <EventManager event={event} change={change} busy={pending}
+                  archive={snapshot} preview={setArchive} />
+                <button className={styles.link} onClick={() => { setArchive(null); setScreen("paint"); }}>Back to live map</button>
+              </>}
+              {owner && screen === "areas" && !event && (
                 <>
                   <p>Only signed-in visitors can paint inside these boundaries.</p>
-                  {areas.map(area => <div className={styles.area} key={area.id}>
-                    <button className={styles.link} onClick={() => choose(area.id)}>{area.name}</button>
-                    <button className={styles.secondary} onClick={() => { setEditingId(area.id); setScreen("edit"); }}>Edit</button>
-                    <span>{area.pixelSize} m · {cooldownLabel(area)}</span>
-                  </div>)}
-                  <button className={styles.primary} onClick={() => {
-                    setEditingId(""); setVertices([]); setScreen("draw");
+                  <button className={styles.primary} disabled={!drawingsReady} onClick={() => {
+                    show(null);
+                    requestDrawingCreation({ geometryType: "polygon", categoryId: null, iconUrl: null,
+                      name: "Area " + (areas.length + 1), pixelSetup: true });
+                  }}>Draw with polygon tool</button>
+                  <button className={styles.secondary} onClick={() => {
+                    setEditingId(""); setPolygonId(""); setVertices([]); setScreen("draw");
                   }}>Draw boundary</button>
+                  <p>To use an existing polygon, edit it in the sidebar and choose “Save & use as pixel boundary”.</p>
+                  {!!areas.length && <input aria-label="Search boundaries" type="search" placeholder="Search boundaries" value={search}
+                    onChange={e => setSearch(e.target.value)} />}
+                  {!!search && !areas.some(matches) && <p>No matching boundaries.</p>}
+                  {areas.filter(matches).map(area => <div className={styles.area} key={area.id}>
+                    <button className={styles.link} onClick={() => choose(area.id)}>{area.name}</button>
+                    <button className={styles.secondary} onClick={() => { choose(area.id); setPolygonId(""); setEditingId(area.id); setScreen("edit"); }}>Edit</button>
+                    <span>{area.needsSync ? "Review changed polygon" : (area.polygonId ? "Polygon · " : "") + area.pixelSize + " m · " + cooldownLabel(area)}</span>
+                  </div>)}
+
                   <button className={styles.link} onClick={() => setScreen("paint")}>Back to painting</button>
                 </>
               )}
@@ -278,8 +400,10 @@ export default function MapCommunity({ panel, open, builder }: Props) {
                 </>
               )}
               {owner && board && screen === "edit" && (
-                <AreaForm key={editingId + ":" + board.configVersion} area={editing} vertices={vertices} board={board} busy={pending}
-                  cancel={() => editingId ? areaList() : setScreen("draw")}
+                <AreaForm key={(sourceId || editingId) + ":" + board.configVersion} area={editing}
+                  polygonId={sourceId} polygonName={source?.attributes?.name} vertices={ring}
+                  preview={setPreview} board={board} busy={pending}
+                  cancel={() => editingId || sourceId ? areaList() : setScreen("draw")}
                   submit={async data => { if (await change("PATCH", data)) areaList(); }} />
               )}
             </>

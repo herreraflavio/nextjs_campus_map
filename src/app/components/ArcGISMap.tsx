@@ -2,6 +2,7 @@
 "use client";
 
 import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { labelSymbol } from "@/app/types/mapLabel";
 import MapLocationTarget from "./map/MapLocationTarget";
 import PopupSharing from "./map/PopupSharing";
 import MapCommunity, { type CommunityPanel } from "./map/pixels/MapCommunity";
@@ -50,6 +51,8 @@ import { normalizePolylineAnimation } from "@/app/types/myTypes";
  * ───────────────────────────────────── */
 
 type ArcGISMapProps = {
+  title: string;
+  isPrivate: boolean;
   builder: boolean;
   onInitialReady?: () => void;
   onInitialError?: (error: unknown) => void;
@@ -125,6 +128,8 @@ const DEFAULT_BASEMAP = "arcgis/nova";
  * ───────────────────────────────────── */
 
 export default function ArcGISMap({
+  title,
+  isPrivate,
   builder,
   polygons,
   labels,
@@ -311,19 +316,6 @@ export default function ArcGISMap({
               spatialReference: { wkid: 3857 },
             });
           };
-
-          const createTextSymbol = (attrs: any) => ({
-            type: "text",
-            text: attrs.text,
-            color: attrs.color ?? [0, 0, 0, 1],
-            haloColor: attrs.haloColor ?? [255, 255, 255, 1],
-            haloSize: attrs.haloSize ?? 2,
-            font: {
-              size: attrs.fontSize ?? 12,
-              family: "sans-serif",
-              weight: "bold",
-            },
-          });
 
           const getFacing = (
             a: __esri.Point,
@@ -940,20 +932,24 @@ export default function ArcGISMap({
               showAtZoom: saved?.attributes.showAtZoom ?? null,
               hideAtZoom: saved?.attributes.hideAtZoom ?? null,
               fontSize: saved?.attributes.fontSize ?? 12,
+              offsetX: saved?.attributes.offsetX ?? 0,
+              offsetY: saved?.attributes.offsetY ?? 0,
+              rotation: saved?.attributes.rotation ?? 0,
+              referenceResolution: saved?.attributes.referenceResolution,
               color: saved?.attributes.color ?? [0, 0, 0, 1],
               haloColor: saved?.attributes.haloColor ?? [255, 255, 255, 1],
               haloSize: saved?.attributes.haloSize ?? 2,
-              };
+            };
 
-              const labelGraphic = new Graphic({
-                geometry: pt,
-                symbol: createTextSymbol(attrs),
-                attributes: attrs,
-              });
-              labelGraphic.visible = polyG.visible &&
-                view.zoom >= (attrs.showAtZoom ?? -Infinity) &&
-                view.zoom <= (attrs.hideAtZoom ?? Infinity);
-              return labelGraphic;
+            const labelGraphic = new Graphic({
+              geometry: pt,
+              symbol: labelSymbol(attrs, view.resolution, view.rotation),
+              attributes: attrs,
+            });
+            labelGraphic.visible = polyG.visible &&
+              view.zoom >= (attrs.showAtZoom ?? -Infinity) &&
+              view.zoom <= (attrs.hideAtZoom ?? Infinity);
+            return labelGraphic;
           };
 
           const rebuildAllLabelsFromPolygons = (
@@ -1273,11 +1269,20 @@ export default function ArcGISMap({
           eventsStore.events.addEventListener("added", onEventAdded);
           storeListenerRef.current = onEventAdded;
 
-          view.watch("zoom", (z: number) => applyMapVisibility(z));
+          view.watch(["resolution", "rotation"], () => {
+            applyMapVisibility(view.zoom);
+            if (finalizedLayerRef.beforeSketch) {
+              editingLayer.graphics.forEach((g: __esri.Graphic) => {
+                if (g.symbol?.type === "text" && g.attributes?.referenceResolution) {
+                  g.symbol = labelSymbol(g.attributes, view.resolution, view.rotation);
+                }
+              });
+            }
+          });
 
           finalizedLayer.graphics.on("change", () => {
             // Initial batches create their own labels; full rebuilds are for edits.
-            if (!savedGraphicsReady) return;
+            if (!savedGraphicsReady || finalizedLayerRef.beforeSketch) return;
             const savedLabelMap2 = new globalThis.Map<string, Label>();
 
             labelsLayer.graphics.toArray().forEach((lbl: any) => {
@@ -1434,6 +1439,9 @@ export default function ArcGISMap({
       )}
 
       {viewReady && <MapCommunity
+        title={title}
+        isPrivate={isPrivate}
+        drawingsReady={drawingsReady}
         builder={builder}
         panel={activeOverlay === "account" || activeOverlay === "pixels" ? activeOverlay : null}
         open={setActiveOverlay}

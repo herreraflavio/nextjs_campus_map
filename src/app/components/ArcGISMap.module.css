@@ -6,6 +6,16 @@
   transform: translate(-50%, -50%);
 }
 
+/* The sibling pixel canvas draws above the map surface. Keep popups,
+   attribution and controls above the artwork and its labels. */
+.mapView:has(~ canvas) :global(.esri-ui) {
+  z-index: 1;
+}
+
+.mapView:has(~ canvas[data-event="true"]) :global(.esri-ui:has(.esri-popup)) {
+  z-index: 2001;
+}
+
 /* Keep the native UI margins above attribution while stacking navigation. */
 .mapView :global(.esri-ui-bottom-left) {
   flex-direction: column;

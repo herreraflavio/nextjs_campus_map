@@ -155,7 +155,7 @@ test('map API validates, authorizes, persists, reloads, and preserves settings f
   const ownerId = new ObjectId();
   const mapId = new ObjectId();
   const sourceTabs = [{ url: 'https://events.example/feed', tabName: 'Activities' }];
-  const map = { _id: mapId, ownerId, isPrivate: false, settings: { topBar: savedBar, sidebar: savedSidebar, popup: savedPopup,
+  const map = { _id: mapId, title: 'Campus', ownerId, isPrivate: false, settings: { topBar: savedBar, sidebar: savedSidebar, popup: savedPopup,
     apiSources: [sourceTabs[0].url], apiSourceTabs: sourceTabs } };
   let session = { user: { email: 'owner@example.test' } };
   let user = { _id: ownerId };
@@ -195,6 +195,9 @@ test('map API validates, authorizes, persists, reloads, and preserves settings f
   const cleared = { ...savedBar, logoUrl: null, backgroundColor: '#ABCDEF' };
   assert.equal((await post({ ...body, settings: { ...body.settings, topBar: cleared } })).status, 200);
   const reloaded = await (await route.GET(new Request('http://localhost/api/maps/map'), context)).json();
+  assert.equal(reloaded.title, 'Campus');
+  assert.equal(reloaded.isPrivate, false);
+  assert.equal('ownerId' in reloaded, false);
   assert.deepEqual(reloaded.settings.topBar, { ...cleared, backgroundColor: '#abcdef' });
   assert.deepEqual(reloaded.settings.sidebar, savedSidebar);
   assert.deepEqual(reloaded.settings.mapIcons, icons, 'Unrelated saves preserve the icon switches');

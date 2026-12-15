@@ -1,0 +1,7 @@
+.fields { display: grid; gap: 9px; padding-block: 10px; border-block: 1px solid #dce4ec; }
+.fields .grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+.fields label { min-width: 0; display: grid; gap: 4px; font: 600 12px/1.4 Arial, sans-serif; }
+.fields .toggle { display: flex; gap: 8px; align-items: center; font-size: 14px; cursor: pointer; }
+.fields input { border: 1px solid #bdc9d9; padding: 8px; width: 100%; min-width: 0; color: inherit; background: white; border-radius: 6px; font: 14px Arial, sans-serif; box-sizing: border-box; }
+.fields .toggle input { width: 17px; height: 17px; accent-color: #1e548f; margin: 0; }
+.fields small { font-size: 12px; line-height: 1.4; color: #52677c; }

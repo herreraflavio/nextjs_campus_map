@@ -10,6 +10,7 @@ import { isMapSidebarSettings, normalizeMapSidebar } from "@/app/types/mapSideba
 import { isMapPopupSettings, normalizeMapPopup } from "@/app/types/mapPopup";
 import { normalizeApiSourceTabs } from "@/app/types/apiSources";
 import { normalizeMapTile } from "@/app/types/mapTile";
+import { validPlacement } from "@/app/types/mapLabel";
 import { normalizeMapIcons } from "@/app/types/mapIcons";
 import type {
   DrawingExport,
@@ -236,7 +237,8 @@ function isLabel(x: any): x is Label {
     typeof x.attributes.parentId === "string" &&
     typeof x.attributes.showAtZoom !== "undefined" &&
     typeof x.attributes.hideAtZoom !== "undefined" &&
-    typeof x.attributes.fontSize === "number" &&
+    isFiniteNumber(x.attributes.fontSize) &&
+    validPlacement(x.attributes) &&
     Array.isArray(x.attributes.color) &&
     Array.isArray(x.attributes.haloColor) &&
     typeof x.attributes.haloSize === "number" &&
@@ -597,6 +599,8 @@ export async function GET(
 
     return NextResponse.json(
       {
+        title: map.title,
+        isPrivate: !!map.isPrivate,
         polygons: map.polygons ?? [],
         labels: map.labels ?? [],
         events: map.events ?? [],
@@ -685,12 +689,24 @@ export async function POST(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  // A sketch opened before scaling was enabled can still save its geometry.
+  // Keep the saved label style unless this editor supplied a scale or
+  // explicitly switched it off (null). Missing polygons stay deleted.
+  const scaled = new Map((existing.labels ?? [])
+    .filter(label => label.attributes?.referenceResolution)
+    .map(label => [label.attributes.parentId, label.attributes]));
+  const savedLabels = labels.map(label => {
+    const current = scaled.get(label.attributes.parentId);
+    return current && label.attributes.referenceResolution === undefined
+      ? { ...label, attributes: current } : label;
+  });
+
   const updateResult = await maps.updateOne(
     { _id: mapObjectId, ownerId: user._id },
     {
       $set: {
         polygons,
-        labels,
+        labels: savedLabels,
         events,
         categories,
         settings: {

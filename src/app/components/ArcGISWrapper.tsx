@@ -83,6 +83,8 @@ type LooseDrawing = {
 };
 
 type ArcGISMapPayload = {
+  title: string;
+  isPrivate: boolean;
   polygons: DrawingExport[];
   labels: Label[];
   events: EventPoint[];
@@ -569,6 +571,8 @@ export default function ArcGISWrapper({
           trace: loadTrace,
           hydration,
           data: {
+            title: typeof data.title === "string" ? data.title.trim() : "",
+            isPrivate: data.isPrivate === true,
             polygons: visibleMapData.polygons,
             labels: visibleMapData.labels,
             events,

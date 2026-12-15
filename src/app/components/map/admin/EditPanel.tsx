@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import type React from "react";
 import { useSession } from "next-auth/react";
-import { useMapId } from "@/app/context/MapContext";
+import LabelFields from "../LabelFields";
+import { labelSymbol, type MapLabel } from "@/app/types/mapLabel";
+import { useMapAreas, useMapId } from "@/app/context/MapContext";
 import {
   Box,
   Button,
@@ -29,6 +31,7 @@ import UploadFileIcon from "@mui/icons-material/UploadFile";
 import {
   finalizedLayerRef,
   labelsLayerRef,
+  settingsEvents,
   MapViewRef,
   settingsRef,
 } from "../arcgisRefs";
@@ -465,7 +468,12 @@ export default function EditPanel(props: EditPanelProps) {
   const [editColor, setEditColor] = useState("#ffffff");
   const [editAlpha, setEditAlpha] = useState(0.6);
   const [editHTML, setEditHTML] = useState("");
-  const [editFontSize, setEditFontSize] = useState(12);
+  const [labelDraft, setLabelDraft] = useState<MapLabel>({ text: "", fontSize: 12 });
+  const [showLabel, setShowLabel] = useState(true);
+  const [loadedLabelId, setLoadedLabelId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [pixelSetup, setPixelSetup] = useState(false);
+  const boundary = useMapAreas().find(a => a.polygonId === editingId);
   const [editWidth, setEditWidth] = useState(3);
   const [editPointSize, setEditPointSize] = useState(10);
   const [editCategoryId, setEditCategoryId] = useState(
@@ -599,16 +607,23 @@ export default function EditPanel(props: EditPanelProps) {
     );
 
     if (label) {
-      const size = (label.symbol as any).font.size;
-      setEditFontSize(typeof size === "number" ? size : 12);
+      const { font, text } = label.symbol;
+      setShowLabel(text !== "");
+      setLabelDraft({ text: text === graphic.attributes.name ? "" : text ?? "",
+        fontSize: label.attributes.fontSize ?? font?.size ?? 12, offsetX: label.attributes.offsetX ?? 0,
+        referenceResolution: label.attributes.referenceResolution,
+        offsetY: label.attributes.offsetY ?? 0, rotation: label.attributes.rotation ?? 0 });
+      setLoadedLabelId(editingId);
       const show = label.attributes.showAtZoom;
       const hide = label.attributes.hideAtZoom;
       setMinZoomEnabled(show != null);
       setMaxZoomEnabled(hide != null);
-      if (show != null) setMinZoomLevel(String(show));
-      if (hide != null) setMaxZoomLevel(String(hide));
+      setMinZoomLevel(String(show ?? 14));
+      setMaxZoomLevel(String(hide ?? 18));
     } else {
-      setEditFontSize(12);
+      setShowLabel(true);
+      setLabelDraft({ text: "", fontSize: 12 });
+      setLoadedLabelId(editingId);
       setMinZoomEnabled(false);
       setMaxZoomEnabled(false);
       setMinZoomLevel("14");
@@ -735,6 +750,7 @@ export default function EditPanel(props: EditPanelProps) {
         editCategoryId === ROOT_CATEGORY_ID ? null : editCategoryId,
       iconUrl: editIconUrl.trim() || null,
       geometryType: editingGeometryType,
+      pixelSetup: editingGeometryType === "polygon" && pixelSetup,
       adminVisible: categoryAdminVisible,
       alwaysVisible,
     });
@@ -770,7 +786,7 @@ export default function EditPanel(props: EditPanelProps) {
       return cleaned.length > 0 ? cleaned : DEFAULT_APISOURCES;
     })();
 
-    saveMapToServer(mapId, userEmail, {
+    return saveMapToServer(mapId, userEmail, {
       zoom: s.zoom,
       center: [s.center.x, s.center.y] as [number, number],
       constraints: s.constraints,
@@ -781,7 +797,7 @@ export default function EditPanel(props: EditPanelProps) {
     });
   };
 
-  const applyEdits = () => {
+  const applyEdits = async (setup = false) => {
     if (props.mode !== "edit" || !editingId) return;
 
     const view = MapViewRef.current;
@@ -880,45 +896,26 @@ export default function EditPanel(props: EditPanelProps) {
       if (maxZoomEnabled) label.attributes.hideAtZoom = +maxZoomLevel;
       else delete label.attributes.hideAtZoom;
 
-      (label.symbol as any).text = editName;
-      (label.symbol as any).font.size = editFontSize;
-
-      (window as any).require(
-        ["esri/geometry/Point", "esri/geometry/geometryEngine"],
-        (Point: any, geometryEngine: any) => {
-          let point: __esri.Point | null = null;
-          try {
-            point = geometryEngine.labelPoints(graphic.geometry);
-          } catch {}
-
-          if (point) {
-            label.geometry = new Point({
-              x: point.x,
-              y: point.y,
-              spatialReference: view.spatialReference,
-            });
-          } else {
-            const center =
-              (graphic.geometry as any).centroid ??
-              graphic.geometry.extent?.center;
-            if (center) {
-              label.geometry = new Point({
-                x: center.x,
-                y: center.y,
-                spatialReference: view.spatialReference,
-              });
-            }
-          }
-          rebuildBuckets(labelsLayer);
-          applyMapVisibility(view.zoom);
-        },
-      );
+      const text = showLabel ? labelDraft.text.trim() || editName : "";
+      Object.assign(label.attributes, labelDraft, { text });
+      label.symbol = labelSymbol(label.attributes, view.resolution, view.rotation);
+      // Offsets belong to the symbol. Keep the original geographic anchor.
+      rebuildBuckets(labelsLayer);
     }
 
-    saveCurrentMap();
     finalizedLayerRef.events.dispatchEvent(new Event("change"));
     applyMapVisibility(view.zoom);
+    setSaving(true);
+    const saved = await saveCurrentMap();
+    setSaving(false);
+    if (!saved) {
+      setUploadError("The map could not be saved. Check your connection and try again.");
+      return;
+    }
     props.onClose();
+    if (setup) {
+      settingsEvents.dispatchEvent(new CustomEvent("edit-pixel-areas", { detail: { polygonId: editingId } }));
+    }
   };
 
   const panelTitle =
@@ -1048,6 +1045,11 @@ export default function EditPanel(props: EditPanelProps) {
         </TextField>
       )}
 
+      {props.mode === "create" && editingGeometryType === "polygon" && (
+        <FormControlLabel label="Set up pixel painting after drawing"
+          control={<Checkbox checked={pixelSetup} onChange={e => setPixelSetup(e.target.checked)} />} />
+      )}
+
       {props.mode === "edit" && (
         <>
           <InputLabel sx={{ mt: 2 }}>Color</InputLabel>
@@ -1104,58 +1106,43 @@ export default function EditPanel(props: EditPanelProps) {
 
           {editingGeometryType === "polygon" && (
             <>
-              <TextField
-                label="Font Size"
-                type="number"
-                fullWidth
-                inputProps={{ min: 6, max: 48 }}
-                value={editFontSize}
-                onChange={(event) => setEditFontSize(+event.target.value)}
-                size="small"
-                margin="dense"
-              />
-
-              <FormControlLabel
-                control={
-                  <Checkbox
-                    checked={minZoomEnabled}
-                    onChange={(event) =>
-                      setMinZoomEnabled(event.target.checked)
-                    }
-                  />
-                }
-                label="Hide below zoom (inclusive)"
-              />
-              <TextField
-                label="Min Zoom"
-                fullWidth
-                value={minZoomLevel}
-                onChange={(event) => setMinZoomLevel(event.target.value)}
-                size="small"
-                margin="dense"
-                disabled={!minZoomEnabled}
-              />
-
-              <FormControlLabel
-                control={
-                  <Checkbox
-                    checked={maxZoomEnabled}
-                    onChange={(event) =>
-                      setMaxZoomEnabled(event.target.checked)
-                    }
-                  />
-                }
-                label="Hide above zoom (exclusive)"
-              />
-              <TextField
-                label="Max Zoom"
-                fullWidth
-                value={maxZoomLevel}
-                onChange={(event) => setMaxZoomLevel(event.target.value)}
-                size="small"
-                margin="dense"
-                disabled={!maxZoomEnabled}
-              />
+              <LabelFields key={loadedLabelId} value={labelDraft} name={editName}
+                show={showLabel} setShow={setShowLabel} change={setLabelDraft} />
+              {showLabel && (
+                <Box>
+                  <FormControlLabel label="Show at every zoom"
+                    control={<Checkbox checked={!minZoomEnabled && !maxZoomEnabled} onChange={event => {
+                      setMinZoomEnabled(!event.target.checked);
+                      setMaxZoomEnabled(false);
+                    }} />} />
+                  {(minZoomEnabled || maxZoomEnabled) && (
+                    <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: "1fr 1fr" }}>
+                      <Box>
+                        <FormControlLabel label="Minimum" control={<Checkbox checked={minZoomEnabled}
+                          onChange={event => setMinZoomEnabled(event.target.checked)} />} />
+                        <TextField label="Min Zoom" type="number" fullWidth size="small" value={minZoomLevel}
+                          disabled={!minZoomEnabled} onChange={event => setMinZoomLevel(event.target.value)} />
+                      </Box>
+                      <Box>
+                        <FormControlLabel label="Maximum" control={<Checkbox checked={maxZoomEnabled}
+                          onChange={event => setMaxZoomEnabled(event.target.checked)} />} />
+                        <TextField label="Max Zoom" type="number" fullWidth size="small" value={maxZoomLevel}
+                          disabled={!maxZoomEnabled} onChange={event => setMaxZoomLevel(event.target.value)} />
+                      </Box>
+                    </Box>
+                  )}
+                </Box>
+              )}
+              <Box sx={{ my: 1.5 }}>
+                <Typography variant="subtitle2">Pixel painting</Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                  {boundary ? "This polygon is a pixel boundary." : "Use this outline for a painting grid with its own pixel size and cooldown."}
+                </Typography>
+                <Button variant="outlined" size="small" disabled={saving}
+                  onClick={() => void applyEdits(true)}>
+                  {boundary ? "Save & edit pixel boundary" : "Save & use as pixel boundary"}
+                </Button>
+              </Box>
             </>
           )}
 
@@ -1538,17 +1525,18 @@ export default function EditPanel(props: EditPanelProps) {
       )}
 
       <Box sx={{ textAlign: "right", mt: 2 }}>
-        <Button onClick={props.onClose} sx={{ mr: 1 }}>
+        <Button disabled={saving} onClick={props.onClose} sx={{ mr: 1 }}>
           Cancel
         </Button>
         <Button
           variant="contained"
+          disabled={saving}
           onClick={
             props.mode === "create"
               ? startCreate
               : props.mode === "category"
                 ? applyCategoryEdits
-                : applyEdits
+                : () => void applyEdits()
           }
         >
           {props.mode === "create" ? "Start Drawing" : "Save"}
