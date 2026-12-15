@@ -6,6 +6,7 @@ import CloseRounded from "@mui/icons-material/CloseRounded";
 import DownloadRounded from "@mui/icons-material/DownloadRounded";
 import RestartAlt from "@mui/icons-material/RestartAlt";
 import type { PixelBoard } from "@/app/types/pixelGrid";
+import { trackPixelLossDownload } from "@/app/helper/pixelLossAnalytics";
 import { drawPreview, exportMap, mapFilename, printError, renderMap, type MapPlate } from "../exportMap";
 import { snapshot } from "./source";
 import { aspects, autoLevel, defaultDesign, defaultLayout, layerNames, MAX_LEVEL, MAX_TILES, midpoint, pageFor, pan, WORLD,
@@ -261,8 +262,9 @@ export default function PrintStudio({ view, board, title, close }: Props) {
                 {result && <a className={s.link} href={result.url} target="_blank" rel="noopener noreferrer">View full size ↗</a>}</>}
         </div>
         {progress ? <button type="button" className={s.action} onClick={() => job.current?.abort()}>Cancel</button> :
-          result ? <a href={result.url} download={mapFilename((title || "map") + "-" + layout.coverage +
-            (design.frame === "none" ? "" : "-" + design.frame), layout.dpi)} className={s.action}>
+          result ? <a href={result.url} onClick={trackPixelLossDownload} className={s.action}
+            download={mapFilename((title || "map") + "-" + layout.coverage +
+              (design.frame === "none" ? "" : "-" + design.frame), layout.dpi)}>
             <DownloadRounded fontSize="small" />Download PNG</a> :
             <button type="button" className={s.action} disabled={!!problem || previewing || !Object.values(layout.layers).some(Boolean)}
               onClick={prepare}>Create PNG</button>}

@@ -3,6 +3,7 @@
 import "./globals.css";
 import Script from "next/script";
 import { SessionProvider } from "next-auth/react";
+import { pixelLossEmbedPath } from "./helper/pixelLossAnalytics";
 
 const description =
   "Explore interactive maps, find places and events, and get directions with geooos.";
@@ -98,7 +99,10 @@ export default function RootLayout({ children }) {
                 plausible.o = i || {};
               };
 
-            plausible.init();
+            // The Pixel Loss site already records the pageview for its map.
+            const embeddedPixelLoss = window.parent !== window &&
+              location.pathname + location.search === ${JSON.stringify(pixelLossEmbedPath)};
+            plausible.init({ autoCapturePageviews: !embeddedPixelLoss });
           `}
         </Script>
       </body>

@@ -46,6 +46,40 @@ test('print filenames are safe and include the selected resolution', () => {
   assert.equal(exporter.mapFilename('place', 150), 'place-150ppi.png');
 });
 
+test('Pixel Loss records one PNG download on the correct site without sharing print or link details', t => {
+  const { trackPixelLossDownload } = load('helper/pixelLossAnalytics.ts');
+  const origin = 'https://mapbuilder.ucmercedhub.com';
+  const id = '6b1f3b442a369ce142aef0a6';
+  const events = [];
+  const previous = global.window;
+  t.after(() => {
+    if (previous === undefined) delete global.window;
+    else global.window = previous;
+  });
+  const win = global.window = { parent: {}, plausible: (...args) => events.push(args) };
+  win.location = new URL(origin + '/share/' + id + '?embed=pixelloss');
+  trackPixelLossDownload();
+  assert.deepEqual(events, [['Pixel Loss PNG Download', { url: 'https://pixelloss.ucmercedhub.com/' }]]);
+
+  win.parent = win;
+  for (const route of ['/share/', '/page/']) {
+    const url = origin + route + id;
+    win.location = new URL(url + '?location=El+Portal#detail');
+    trackPixelLossDownload();
+    assert.deepEqual(events.at(-1), ['Pixel Loss PNG Download', { url }]);
+  }
+  for (const url of [origin + '/share/other', origin + '/maps/' + id, 'http://localhost:3000/share/' + id]) {
+    win.location = new URL(url);
+    trackPixelLossDownload();
+  }
+  assert.equal(events.length, 3);
+  win.location = new URL(origin + '/share/' + id);
+  delete win.plausible;
+  assert.doesNotThrow(trackPixelLossDownload);
+  win.plausible = () => { throw new Error('Tracker blocked'); };
+  assert.doesNotThrow(trackPixelLossDownload);
+});
+
 test('whole map includes offscreen art, visible drawings and configured bounds, excluding edits', () => {
   const point = (x, y, visible = true) => ({
     visible, geometry: { type: 'point', x, y }, clone() { return { ...this }; },
