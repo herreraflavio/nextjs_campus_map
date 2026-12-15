@@ -1,3 +1,5 @@
+import type { PixelArea } from "./pixelGrid";
+
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
 export const WHITE = "#ffffff";
@@ -22,6 +24,36 @@ export type PixelEvent = {
 
 export type Allowance = { remaining: number; nextAt: number; refills: number[] };
 export type SnapshotInfo = { version: number; at: number; kind: "manual" | "hourly" | "color" };
+
+export function eventRoofs<T extends Pick<PixelArea, "id">>(
+  event: Pick<PixelEvent, "startAt" | "unlocks">, areas: T[], now: number,
+) {
+  if (now < event.startAt) {
+    const first = Math.min(...Object.values(event.unlocks));
+    return areas.filter(area => event.unlocks[area.id] === first);
+  }
+  return areas.filter(area => event.unlocks[area.id] <= now);
+}
+
+export type RoofExtent = { xmin: number; ymin: number; xmax: number; ymax: number };
+
+// Share the same Web Mercator framing for the first view and the timer's fit button.
+export function roofExtent(areas: Pick<PixelArea, "vertices">[]): RoofExtent | undefined {
+  if (!areas.length) return;
+  let xmin = Infinity, ymin = Infinity, xmax = -Infinity, ymax = -Infinity;
+  for (const area of areas) {
+    for (const [x, y] of area.vertices) {
+      xmin = Math.min(xmin, x);
+      ymin = Math.min(ymin, y);
+      xmax = Math.max(xmax, x);
+      ymax = Math.max(ymax, y);
+    }
+  }
+  if (!(xmin < xmax && ymin < ymax)) return;
+  const padding = areas.length === 1 ? 0.325 : 0.125;
+  const dx = (xmax - xmin) * padding, dy = (ymax - ymin) * padding;
+  return { xmin: xmin - dx, ymin: ymin - dy, xmax: xmax + dx, ymax: ymax + dy };
+}
 
 export function phaseAt(event: PixelEvent, now: number) {
   if (now < event.startAt) return "waiting";

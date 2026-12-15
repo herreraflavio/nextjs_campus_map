@@ -4,10 +4,10 @@ const { MongoClient, ObjectId } = require("mongodb");
 const mapId = "6b1f3b442a369ce142aef0a6";
 const day = 86_400_000;
 const endAt = Date.parse("2026-12-22T12:00:00-08:00");
-const startAt = endAt - 7 * day;
+const startAt = Date.parse("2026-12-14T20:00:00-08:00");
 const whiteAt = endAt - day;
 const waveSizes = [1, 5, 12, 22, 36, 54];
-const opener = "place-building-15";
+const opener = "place-building-30"; // El Portal
 
 // Original game identities and drawing prompts. These are not official
 // nicknames or claims about the historical origins of the building names.
@@ -123,13 +123,18 @@ async function readSource() {
     const board = await db.collection("mapPixelBoards").findOne({ _id }, {
       projection: { areas: 1, version: 1, configVersion: 1, event: 1 },
     });
-    return { map, board, plan: prepare(map, board) };
+    // Once scheduled, report the owner's saved waves without reapplying the draft.
+    const plan = board?.event ? {
+      title: map.title, polygons: map.polygons, categories: map.categories,
+      event: board.event, ordered: board.areas,
+    } : prepare(map, board);
+    return { map, board, plan };
   } finally { await client.close(); }
 }
 
 module.exports = { readSource, prepare, sidebarIcon };
 if (require.main === module) readSource().then(({ plan: { event, ordered } }) => {
-  for (const at of new Set(Object.values(event.unlocks))) {
+  for (const at of [...new Set(Object.values(event.unlocks))].sort((a, b) => a - b)) {
     const names = ordered.filter(a => event.unlocks[a.id] === at).map(a => a.name);
     console.log(new Date(at).toISOString(), "+" + names.length, names.join(", "));
   }

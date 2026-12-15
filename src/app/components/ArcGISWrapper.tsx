@@ -32,6 +32,7 @@ import { beginMapHydration } from "./map/mapHydration";
 import { normalizeApiSourceTabs, type ApiSourceTab } from "@/app/types/apiSources";
 import { normalizeMapTile } from "@/app/types/mapTile";
 import { normalizeMapIcons, type MapIcons } from "@/app/types/mapIcons";
+import type { RoofExtent } from "@/app/types/pixelEvent";
 import { markApiSourcesLoaded, markMapConfigurationFailed, resetApiSourceStatuses } from "./map/apiSourceStore";
 import MapLoadingSkeleton from "./map/MapLoadingSkeleton";
 
@@ -84,6 +85,7 @@ type LooseDrawing = {
 
 type ArcGISMapPayload = {
   title: string;
+  initialPixelExtent?: RoofExtent;
   isPrivate: boolean;
   polygons: DrawingExport[];
   labels: Label[];
@@ -572,6 +574,7 @@ export default function ArcGISWrapper({
           hydration,
           data: {
             title: typeof data.title === "string" ? data.title.trim() : "",
+            initialPixelExtent: includeAdminHiddenCategories ? undefined : data.initialPixelExtent,
             isPrivate: data.isPrivate === true,
             polygons: visibleMapData.polygons,
             labels: visibleMapData.labels,

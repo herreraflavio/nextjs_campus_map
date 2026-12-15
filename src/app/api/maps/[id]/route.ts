@@ -12,6 +12,9 @@ import { normalizeApiSourceTabs } from "@/app/types/apiSources";
 import { normalizeMapTile } from "@/app/types/mapTile";
 import { validPlacement } from "@/app/types/mapLabel";
 import { normalizeMapIcons } from "@/app/types/mapIcons";
+import { eventRoofs, roofExtent, type PixelEvent } from "@/app/types/pixelEvent";
+import { polygonVertices, sameBoundary, type PixelArea } from "@/app/types/pixelGrid";
+import { isDrawingAdminVisibleInList } from "@/app/types/mapVisibility";
 import type {
   DrawingExport,
   EventPoint,
@@ -564,6 +567,11 @@ export async function DELETE(
   return new Response(null, { status: 204 });
 }
 
+type OpeningBoard = {
+  event: Pick<PixelEvent, "startAt" | "unlocks">;
+  areas: Pick<PixelArea, "id" | "vertices" | "polygonId">[];
+};
+
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ id: string }> },
@@ -582,7 +590,17 @@ export async function GET(
     const db = mongo.db("campusmap");
     const maps = db.collection<MapDoc>("maps");
 
-    const map = await maps.findOne({ _id: mapObjectId });
+    // Resolve the camera before MapView renders. Never include paint or player data.
+    const [map, board] = await Promise.all([
+      maps.findOne({ _id: mapObjectId }),
+      db.collection<OpeningBoard>("mapPixelBoards").findOne(
+        { _id: mapObjectId, event: { $type: "object" } },
+        { projection: {
+          "event.startAt": 1, "event.unlocks": 1,
+          "areas.id": 1, "areas.vertices": 1, "areas.polygonId": 1,
+        } },
+      ).catch(() => null),
+    ]);
     if (!map) {
       return NextResponse.json({ error: "Map not found" }, { status: 404 });
     }
@@ -597,9 +615,21 @@ export async function GET(
       }
     }
 
+    let initialPixelExtent;
+    if (board?.event) {
+      const drawings = new Map((map.polygons ?? []).map(p => [p.attributes?.id, p]));
+      const roofs = eventRoofs(board.event, board.areas, Date.now()).filter(area => {
+        if (!area.polygonId) return true;
+        const drawing = drawings.get(area.polygonId);
+        return drawing && isDrawingAdminVisibleInList(map.categories ?? [], drawing.attributes) &&
+          sameBoundary(area.vertices, polygonVertices(drawing.geometry));
+      });
+      initialPixelExtent = roofExtent(roofs);
+    }
     return NextResponse.json(
       {
         title: map.title,
+        initialPixelExtent,
         isPrivate: !!map.isPrivate,
         polygons: map.polygons ?? [],
         labels: map.labels ?? [],

@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Dialog } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
-import { countdown, EVENT_COLORS, eventDate, phaseAt, type PixelEvent } from "@/app/types/pixelEvent";
+import { countdown, EVENT_COLORS, eventDate, eventRoofs, phaseAt, roofExtent, type PixelEvent } from "@/app/types/pixelEvent";
 import type { PixelArea, PixelBoard } from "@/app/types/pixelGrid";
 import LivePlayers from "./LivePlayers";
 import { MapViewRef } from "../arcgisRefs";
@@ -18,12 +18,11 @@ type Props = {
 
 function focusRoofs(areas: PixelArea[]) {
   const view = MapViewRef.current as __esri.MapView;
-  if (!view?.extent || !areas.length) return;
-  const points = areas.flatMap(a => a.vertices);
-  const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+  const bounds = roofExtent(areas);
+  if (!view?.extent || !bounds) return;
   const extent = view.extent.clone();
-  Object.assign(extent, { xmin: Math.min(...xs), xmax: Math.max(...xs), ymin: Math.min(...ys), ymax: Math.max(...ys) });
-  void view.goTo(extent.expand(areas.length === 1 ? 1.65 : 1.25), { animate: false }).catch(error => {
+  Object.assign(extent, bounds);
+  void view.goTo(extent, { animate: false }).catch(error => {
     if (error.name !== "AbortError") console.warn("Unable to frame open roofs", error);
   });
 }
@@ -33,13 +32,12 @@ export default function EventBanner({ event, areas, offset, ready, hidden, quiet
   const [dialog, setDialog] = useState<"rules" | "schedule" | null>(null);
   const rules = dialog === "rules";
   const [notice, setNotice] = useState(false);
-  const framed = useRef(false);
   const now = clock + offset;
   const phase = phaseAt(event, now);
   const waiting = phase === "waiting", closed = phase === "closed", white = phase === "white";
   const waves = [...new Set(Object.values(event.unlocks))].sort((a, b) => a - b);
-  const open = areas.filter(a => event.unlocks[a.id] <= now);
-  const focus = waiting ? areas.filter(a => event.unlocks[a.id] === waves[0]) : open;
+  const focus = eventRoofs(event, areas, now);
+  const open = waiting ? [] : focus;
   const latest = waves.filter(at => at <= now).at(-1) ?? waves[0];
   const wave = areas.filter(a => event.unlocks[a.id] === latest);
   const names = wave.map(a => a.name);
@@ -63,13 +61,6 @@ export default function EventBanner({ event, areas, offset, ready, hidden, quiet
     const timer = window.setTimeout(() => setNotice(false), 8000);
     return () => window.clearTimeout(timer);
   }, [noticeKey]);
-  useEffect(() => {
-    if (framed.current || !ready || !focus.length) return;
-    framed.current = true;
-    const query = new URLSearchParams(window.location.search);
-    const view = MapViewRef.current;
-    if (!query.has("location") && !query.has("event") && !view?.interacting && !hidden) focusRoofs(focus);
-  }, [ready, focus, hidden]);
   if (hidden || !ready || !areas.length) return null;
   return <>
     {!archived && <LivePlayers paint={paint} onRevision={onRevision} />}

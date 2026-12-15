@@ -322,6 +322,46 @@ test('linked pixel grids follow saved polygons and require owner review after sh
 });
 
 const game = load('types/pixelEvent.ts');
+
+test('the map loads with the first or currently open roofs framed before paint is fetched', async () => {
+  const { map, board, event, now } = eventFixture();
+  const drawing = { attributes: { id: 'opening' }, geometry: { type: 'polygon', rings: [west.vertices] } };
+  map.polygons = [drawing];
+  map.settings = { center: [-120, 37], zoom: 15 };
+  board.areas = [east, { ...west, polygonId: 'opening' }];
+  const db = { collection: name => name === 'maps' ? { findOne: async () => map } : {
+    findOne: async (_, { projection }) => {
+      assert.ok(projection['areas.vertices'] && projection['event.unlocks']);
+      assert.ok(!projection.paint && !projection.last && !projection.turns);
+      return board;
+    },
+  } };
+  const route = load('api/maps/[id]/route.ts', {
+    '@/lib/auth': {}, '@/lib/userModel': {},
+    '@/lib/mongodb': { getMongoClient: async () => ({ db: () => db }) },
+  });
+  const read = async () => (await route.GET(new Request('http://localhost/map'),
+    { params: Promise.resolve({ id: String(map._id) }) })).json();
+  const first = { xmin: -6.5, xmax: 26.5, ymin: -16.5, ymax: 16.5 };
+  assert.deepEqual((await read()).initialPixelExtent, first);
+  event.startAt = event.unlocks.west = now + 10000;
+  const waiting = await read();
+  assert.deepEqual(waiting.initialPixelExtent, first);
+  assert.deepEqual(waiting.settings, map.settings);
+  assert.equal(waiting.paint, undefined);
+  drawing.attributes.adminVisible = false;
+  assert.equal((await read()).initialPixelExtent, undefined);
+  drawing.attributes.adminVisible = true;
+  drawing.geometry.rings = [east.vertices];
+  assert.equal((await read()).initialPixelExtent, undefined, 'ignore unsynced outlines');
+  drawing.geometry.rings = [west.vertices];
+  event.startAt = event.unlocks.west = now - game.HOUR;
+  event.unlocks.east = now;
+  assert.deepEqual((await read()).initialPixelExtent, { xmin: -5.625, xmax: 50.625, ymin: -12.5, ymax: 12.5 });
+  delete board.event;
+  assert.equal((await read()).initialPixelExtent, undefined);
+});
+
 function eventFixture() {
   const f = fixture();
   const now = Date.now();

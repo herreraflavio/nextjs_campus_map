@@ -1,23 +1,23 @@
 # Pixel Loss · December 2026
 
-This draft uses the existing `place` map. Running `node scripts/pixel-loss.cjs` reads the source and prints the proposed waves. It does not activate the event or change the map.
+Pixel Loss uses the existing [public map](https://mapbuilder.ucmercedhub.com/share/6b1f3b442a369ce142aef0a6), originally named `place`. Run `node scripts/pixel-loss.cjs` to read its saved opening schedule in UTC. Before scheduling, the same command previews the proposed waves. It never changes the map.
 
 ## Schedule
 
-The proposed schedule uses noon in Los Angeles for each change. The [UC Merced registrar](https://registrar.ucmerced.edu/grade-deadlines) lists the final grade deadline for December 22, 2026 at noon.
+The following times are Pacific. The [UC Merced registrar](https://registrar.ucmerced.edu/grade-deadlines) lists the final grade deadline for December 22, 2026 at noon.
 
-| Pacific date | Change | Total open roofs |
+| Pacific date and time | Change | Total open roofs |
 | --- | --- | ---: |
-| December 15 | Open Kolligian Library | 1 |
-| December 16 | Add four neighboring roofs | 5 |
-| December 17 | Add seven roofs | 12 |
-| December 18 | Add ten roofs | 22 |
-| December 19 | Add fourteen roofs | 36 |
-| December 20 | Add the remaining eighteen | 54 |
-| December 21 | Players can paint only white | 54 |
-| December 22 | Close painting and keep the final artwork available for export | 0 |
+| December 14, 8 PM | Open El Portal | 1 |
+| December 15, 8 PM | Add Sentinel Rock, Administration Building, Granite Pass and Conference Center | 5 |
+| December 16, 8 PM | Add seven roofs | 12 |
+| December 17, 8 PM | Add ten roofs | 22 |
+| December 18, 8 PM | Add fourteen roofs, including Kolligian Library | 36 |
+| December 19, 8 PM | Add the remaining eighteen | 54 |
+| December 21, noon | Players can paint only white | 54 |
+| December 22, noon | Close painting and keep the final artwork available for export | 0 |
 
-Roofs open in order of distance from the center of the library's bounding box. The configured grid size remains 0.8 m. The first view fits the open roofs, or the library alone before the event. A shared link to a specific location takes priority. Tap the timer for the schedule and a button to fit the current wave.
+Roofs open in order of distance from the center of El Portal's bounding box. The configured grid size remains 0.8 m. The first view fits the open roofs, or El Portal alone before the event. A shared link to a specific location takes priority. Tap the timer for the schedule and a button to fit the current wave.
 
 ## Player rules
 
@@ -27,7 +27,7 @@ The rules and exported maps acknowledge the [UC Merced Library GIS Center](https
 
 ## Owner controls
 
-In the builder, choose the pencil and **Event settings & history**. Enter the opening, start of white-only painting, and closing in Pacific time. For a one-day finale, set the closing time first and select **Use the last 24 hours for white only**. **Save schedule** updates the event immediately. The six existing roof groups open at equal intervals during the color phase. Changing the schedule can reopen or lock roofs and preserves the artwork and snapshot history.
+In the builder, choose the pencil and **Event settings & history**. Enter the opening, start of white-only painting, and closing in Pacific time. For a one-day finale, set the closing time first and select **Use the last 24 hours for white only**. **Save schedule** immediately redistributes the six roof groups at equal intervals across the color phase, replacing the 8 PM daily openings above. Changing the schedule can reopen or lock roofs and preserves the artwork and snapshot history.
 
 The pixel count and refill interval apply to all buildings. The eraser is available only to the map owner and uses the same allowance. Once the event closes, painting and erasing stop for everyone.
 
@@ -39,4 +39,6 @@ The history covers pixel colors. Keep the linked outlines and grid sizes stable 
 
 The preview and production are separate. The preview selector jumps among simulated days with sample paintings. Use **Live clock** for the actual countdown. Each preview stage has its own isolated board.
 
-After approval, recheck the source configuration and polygon geometry, archive the source board and map, deploy the event-aware code, and apply the reviewed title, popup descriptions, sidebar icons, and event configuration to `place`. The launch planner fills empty icon fields for the five categories and 54 buildings. Owner uploads take precedence. Start the event with a blank pixel layer. Keep the existing map ID, labels, geometry, and tiles. Verify that the public viewer and owner view show the correct phase. A preview stage's synthetic data and simulated clock must stay local.
+El Portal starts with **The Gate**, a golden arch and a canyon road made from 705 ordinary pixels. The owner can view the original in the first manual snapshot. Players can paint over it once the roof opens. The other 53 roofs start blank.
+
+The launch planner fills empty icon fields for the five categories and 54 buildings. Owner uploads take precedence. Keep the existing map ID, labels, geometry, and tiles. Verify that the public viewer and owner view show the correct phase. Keep simulated clocks and test paintings local.

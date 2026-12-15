@@ -45,6 +45,7 @@ import type {
   PolylineAnimation,
 } from "@/app/types/myTypes";
 import { normalizePolylineAnimation } from "@/app/types/myTypes";
+import type { RoofExtent } from "@/app/types/pixelEvent";
 
 /* ─────────────────────────────────────────
  * Types
@@ -52,6 +53,7 @@ import { normalizePolylineAnimation } from "@/app/types/myTypes";
 
 type ArcGISMapProps = {
   title: string;
+  initialPixelExtent?: RoofExtent;
   isPrivate: boolean;
   builder: boolean;
   onInitialReady?: () => void;
@@ -129,6 +131,7 @@ const DEFAULT_BASEMAP = "arcgis/nova";
 
 export default function ArcGISMap({
   title,
+  initialPixelExtent,
   isPrivate,
   builder,
   polygons,
@@ -144,8 +147,8 @@ export default function ArcGISMap({
 }: ArcGISMapProps) {
   // Parent readiness/header renders must not destroy the current MapView.
   const mapData = useMemo(
-    () => ({ polygons, labels, events, categories, eventSources, settings }),
-    [polygons, labels, events, categories, eventSources, settings],
+    () => ({ polygons, labels, events, categories, eventSources, settings, initialPixelExtent }),
+    [polygons, labels, events, categories, eventSources, settings, initialPixelExtent],
   );
   const callbacks = useRef({ onInitialReady, onInitialError, onSavedDataReady, loadTrace });
   useEffect(() => {
@@ -756,13 +759,16 @@ export default function ArcGISMap({
                   }),
                 )
               : new Point({ x: cx, y: cy, spatialReference: { wkid: 3857 } });
+          const query = new URLSearchParams(window.location.search);
+          const opening = query.has("location") || query.has("event") ? undefined : mapData.initialPixelExtent;
           trace?.mark("view-create");
           const view: __esri.MapView = new MapView({
             container: mapDiv.current as HTMLDivElement,
             map,
             spatialReference: { wkid: 3857 },
-            center: centerPoint,
-            zoom: mapData.settings.zoom,
+            ...(opening
+              ? { extent: new Extent({ ...opening, spatialReference: { wkid: 3857 } }) }
+              : { center: centerPoint, zoom: mapData.settings.zoom }),
 
             ...(mapData.settings.constraints
               ? {
