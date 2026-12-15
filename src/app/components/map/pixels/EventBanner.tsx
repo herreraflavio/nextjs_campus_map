@@ -99,13 +99,15 @@ export default function EventBanner({ event, areas, offset, ready, hidden, quiet
       {rules ? <>
         <h3>How to play</h3>
         <ol className={s.steps}>
-          <li>Sign in or create an account with the profile button. Tap a roof label to read its challenge.</li>
+          <li>{event.allowGuests ? "Play as a guest or sign in with the profile button." :
+            "Sign in or create an account with the profile button."} Tap a roof label to read its challenge.</li>
           <li>Open the pencil, choose an unlocked roof and pick one of {EVENT_COLORS.length} colors.</li>
           <li>Zoom in, tap a cell inside the roof and choose <b>Place pixel</b> or <b>Replace pixel</b>. Anyone can paint
             over a pixel. Only the map owner can erase it.</li>
         </ol>
         <p>You have <b>{event.limit} {event.limit === 1 ? "pixel" : "pixels"}</b> across all roofs.
-          Each one refills {event.seconds} {event.seconds === 1 ? "second" : "seconds"} after you use it.</p>
+          Each one refills {event.seconds} {event.seconds === 1 ? "second" : "seconds"} after you use it.
+          {event.allowGuests && " Guest balances are shared across tabs in this browser."}</p>
         <p>Online counts active browsers. Other viewers can see your map cursor under an anonymous animal name.
           The pixel count includes each painted square once.</p>
         <h3>What happens at the end?</h3>

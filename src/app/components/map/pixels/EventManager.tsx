@@ -10,6 +10,7 @@ export type Archive = SnapshotInfo & Pick<PixelBoard, "paint">;
 
 type Props = {
   event: PixelEvent;
+  isPrivate: boolean;
   change: (method: "PATCH", payload: object) => Promise<boolean>;
   busy: boolean;
   archive: Archive | null;
@@ -56,7 +57,7 @@ function EventSchedule({ event, change, busy }: Pick<Props, "event" | "change" |
   </form>;
 }
 
-export default function EventManager({ event, change, busy, archive, preview }: Props) {
+export default function EventManager({ event, change, busy, archive, preview, isPrivate }: Props) {
   const path = "/api/maps/" + encodeURIComponent(useMapId()) + "/pixels?history=";
   const [limit, setLimit] = useState(String(event.limit));
   const [seconds, setSeconds] = useState(String(event.seconds));
@@ -93,6 +94,19 @@ export default function EventManager({ event, change, busy, archive, preview }: 
   }
 
   return <>
+    {!isPrivate && <div className={s.stack}>
+      <label className={s.cooldown}>Allow guest painting
+        <input type="checkbox" checked={event.allowGuests === true} disabled={busy || !!archive}
+          onChange={async e => {
+            const allowGuests = e.target.checked;
+            setMessage("");
+            if (await change("PATCH", { action: "eventGuests", allowGuests })) {
+              setMessage(allowGuests ? "Guests can now paint." : "Painting now requires sign-in.");
+            }
+          }} />
+      </label>
+      <p>Guests share one allowance per browser across all roofs. Only you can erase pixels.</p>
+    </div>}
     <EventSchedule event={event} change={change} busy={busy || !!archive} />
     <form className={s.stack} onSubmit={async e => {
       e.preventDefault();

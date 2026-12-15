@@ -2,6 +2,7 @@ import { ObjectId } from "mongodb";
 import { auth } from "@/lib/auth";
 import { getMongoClient } from "@/lib/mongodb";
 import { findUserByEmail } from "@/lib/userModel";
+import { guestPlayerId, newGuestKey } from "@/lib/pixelGuest";
 import {
   areaError, COLOR_PATTERN, cooldownSecondsFor, DEFAULT_COOLDOWN, isPoint, pickCell, resizePaint, polygonVertices, sameBoundary,
   type Paint, type PixelArea, type PixelBoard,
@@ -52,10 +53,12 @@ async function handle(request: Request, context: Context, retryBody?: object): P
   const userId = user?._id?.toString();
   const canManage = !!userId && map.ownerId?.toString() === userId;
   if (map.isPrivate && !canManage) return failure("Private map.", 403);
-  if (request.method !== "GET" && !userId) return failure("Sign in to paint.", 401);
   if (request.method === "PATCH" && !canManage) return failure("Only the map owner can change areas.", 403);
 
-  // Read only this account's timers. Paint and timers never enter the map
+  // Only a signed-in account can manage the map. A guest key identifies a
+  // timer only, and is ignored whenever a real account is signed in.
+  const playerId = userId ?? guestPlayerId(String(_id), request.headers.get("X-Pixel-Guest"));
+  // Read only this player's timers. Paint and timers never enter the map
   // builder's full-document saves or the public map metadata.
   const params = request.method === "GET" ? new URL(request.url).searchParams : null;
   const history = params?.get("history") ?? null;
@@ -69,9 +72,15 @@ async function handle(request: Request, context: Context, retryBody?: object): P
     ...(request.method !== "POST" && history === null ? {
       paint: knownVersion == null ? 1 : { $cond: [{ $eq: ["$version", knownVersion] }, "$$REMOVE", "$paint"] },
     } : {}),
-    ...(userId ? { ["last." + userId]: 1, ["turns." + userId]: 1 } : {}),
+    ...(userId ? { ["last." + userId]: 1 } : {}),
+    ...(playerId ? { ["turns." + playerId]: 1 } : {}),
   } });
   const event = board?.event;
+  const guestAccess = !map.isPrivate && event?.allowGuests === true;
+  if (request.method === "POST" && !userId) {
+    if (!guestAccess) return failure("Sign in to paint.", 401);
+    if (!playerId) return failure("Refresh the map to continue as a guest.", 401);
+  }
   const snapshots = db.collection<Snapshot>("mapPixelSnapshots");
   const prefix = _id + ":" + (event?.archiveStartAt ?? event?.startAt) + ":";
   // Keep a single immutable checkpoint per changed hour, plus manual saves
@@ -130,7 +139,7 @@ async function handle(request: Request, context: Context, retryBody?: object): P
   if (request.method === "GET") {
     const polygons = await linkedDrawings(areas.flatMap(a => a.polygonId ? [a.polygonId] : []));
     const now = Date.now();
-    const allowance = event ? allowanceAt(event, board?.turns?.[userId ?? ""] ?? [], now).allowance : undefined;
+    const allowance = event ? allowanceAt(event, board?.turns?.[playerId ?? ""] ?? [], now).allowance : undefined;
     const visible = areas.flatMap(a => {
       const lock = event ? { locked: !(event.unlocks[a.id] <= now) } : {};
       if (!a.polygonId) return [{ ...a, ...lock }];
@@ -146,10 +155,13 @@ async function handle(request: Request, context: Context, retryBody?: object): P
       serverTime: now,
       ...(event && { event, allowance }),
     };
-    if (board && knownVersion === board.version) {
-      return reply({ ...data, version: board.version, unchanged: true });
+    const response = board && knownVersion === board.version
+      ? reply({ ...data, version: board.version, unchanged: true })
+      : reply(event ? { ...data, version: board?.version } : data);
+    if (guestAccess && !playerId) {
+      response.headers.set("X-Pixel-Guest", newGuestKey(String(_id)));
     }
-    return reply(event ? { ...data, version: board?.version } : data);
+    return response;
   }
 
   const input = retryBody ?? await request.json().catch(() => null);
@@ -157,7 +169,7 @@ async function handle(request: Request, context: Context, retryBody?: object): P
   if (input.configVersion !== configVersion) return failure("The areas changed. Refresh and try again.", 409);
   const area = areas.find(item => item.id === input.areaId);
   if (request.method === "POST") {
-    if (!area || !board || !userId) return failure("Choose a painting area.");
+    if (!area || !board || !playerId) return failure("Choose a painting area.");
     if (area.polygonId) {
       const drawing = (await linkedDrawings([area.polygonId])).get(area.polygonId);
       if (!sameBoundary(area.vertices, polygonVertices(drawing?.geometry))) {
@@ -181,7 +193,7 @@ async function handle(request: Request, context: Context, retryBody?: object): P
       if (!erasing && !(phase === "white" ? color === WHITE : EVENT_COLORS.includes(color))) {
         return failure(phase === "white" ? "Only white is available until painting closes." : "Choose a palette color.", 403);
       }
-      const previous = board.turns?.[userId];
+      const previous = board.turns?.[playerId];
       const { times, allowance } = allowanceAt(event, previous ?? [], now);
       if (!allowance.remaining) return reply({ error: "Waiting for the next pixel.", ...allowance, serverTime: now }, 429);
       const kind = checkpointDue(event, board.lastPaintAt, now);
@@ -192,10 +204,10 @@ async function handle(request: Request, context: Context, retryBody?: object): P
         ? handle(request, context, input)
         : failure("The pixel or your allowance changed. Try again.", 409);
       if (kind && !await checkpoint(kind)) return conflict();
-      const timer = "turns." + userId;
+      const timer = "turns." + playerId;
       const pixel = "paint." + area.id + "." + cell.key;
       const updated = [...times, now];
-      // Compare just this account's previous window. Concurrent writes from
+      // Compare just this player's previous window. Concurrent writes from
       // other players are independent, even when they repaint the same cell.
       const result = await boards.updateOne({
         _id, configVersion, [timer]: previous ?? { $exists: false },
@@ -212,6 +224,7 @@ async function handle(request: Request, context: Context, retryBody?: object): P
       return reply({ areaId: area.id, key: cell.key, color: erasing ? null : color,
         allowance: next, nextAt: next.nextAt, serverTime: now });
     }
+    if (!userId) return failure("Sign in to paint.", 401);
     const waitMs = cooldownSecondsFor(area) * 1000;
     const nextAt = nextTime(area);
     if (now < nextAt) return reply({ error: "This area is cooling down.", nextAt, serverTime: now }, 429);
@@ -268,6 +281,15 @@ async function handle(request: Request, context: Context, retryBody?: object): P
       if (!validRate(limit, seconds)) return failure("Choose 1–500 pixels and 1–86,400 seconds.");
       const result = await boards.updateOne({ _id, configVersion }, {
         $set: { "event.limit": limit, "event.seconds": seconds }, $inc: { configVersion: 1, version: 1 },
+      });
+      return result.matchedCount ? reply({ ok: true }) : failure("Settings changed. Refresh and retry.", 409);
+    }
+    if (input.action === "eventGuests") {
+      if (typeof input.allowGuests !== "boolean" || (input.allowGuests && map.isPrivate)) {
+        return failure("Guest painting is only available on public maps.");
+      }
+      const result = await boards.updateOne({ _id, configVersion }, {
+        $set: { "event.allowGuests": input.allowGuests }, $inc: { configVersion: 1, version: 1 },
       });
       return result.matchedCount ? reply({ ok: true }) : failure("Settings changed. Refresh and retry.", 409);
     }

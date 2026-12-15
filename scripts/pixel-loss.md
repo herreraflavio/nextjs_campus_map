@@ -21,11 +21,13 @@ Roofs open in order of distance from the center of El Portal's bounding box. The
 
 ## Player rules
 
-The information button beside the timer shows the current rules and a link to roof openings. Sign in and choose a color, tap inside an open roof, then place or replace the selected pixel. Everyone has a personal pool of ten pixels shared by all roofs. Each placement returns to that pool 30 seconds later. There are 32 colors until the white-only phase. White paint covers the previous color and stays on the canvas. The event never erases the artwork automatically.
+The information button beside the timer shows the current rules and a link to roof openings. Play as a guest or sign in from the profile icon. Tap the pencil, choose a color, tap inside an open roof, then place or replace the selected pixel. The pencil shows the current allowance and refill interval. Each pixel refills separately. There are 32 colors until the white-only phase. White paint covers the previous color and stays on the canvas. The event never erases the artwork automatically.
 
 The rules and exported maps acknowledge the [UC Merced Library GIS Center](https://libguides.ucmerced.edu/GIS-Center/welcome), University of California, Merced. Print exports also retain the source layer credits.
 
 ## Owner controls
+
+On a public event, open the pencil and **Event settings & history** to switch **Allow guest painting** on or off. It saves immediately and defaults to off for existing events. A guest shares a balance across roofs and tabs in the same browser. When browser storage is unavailable, the balance follows the current tab until reload. Signing in uses the account’s balance. Other maps still require accounts.
 
 In the builder, choose the pencil and **Event settings & history**. Enter the opening, start of white-only painting, and closing in Pacific time. For a one-day finale, set the closing time first and select **Use the last 24 hours for white only**. **Save schedule** immediately redistributes the six roof groups at equal intervals across the color phase, replacing the 8 PM daily openings above. Changing the schedule can reopen or lock roofs and preserves the artwork and snapshot history.
 

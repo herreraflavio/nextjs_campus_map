@@ -17,6 +17,8 @@ function load(file, mocks = {}) {
 }
 
 const grid = load('types/pixelGrid.ts');
+const guests = load('../lib/pixelGuest.ts');
+process.env.NEXTAUTH_SECRET = 'local-pixel-tests-only';
 const west = {
   id: 'west', name: 'West', pixelSize: grid.DEFAULT_PIXEL_SIZE, cooldownSeconds: 60,
   vertices: [[0, -10], [20, -10], [20, 10], [0, 10]],
@@ -89,11 +91,13 @@ function fixture() {
     '@/lib/auth': { auth: async () => account && { user: { email: 'fixture@example.test' } } },
     '@/lib/mongodb': { getMongoClient: async () => ({ db: () => db }) },
     '@/lib/userModel': { findUserByEmail: async () => ({ _id: account }) },
+    '@/lib/pixelGuest': guests,
     '@/app/types/pixelGrid': grid,
   });
-  async function call(as, method = 'GET', data = {}, search = '') {
+  async function call(as, method = 'GET', data = {}, search = '', guestKey) {
     account = as;
     return route[method](new Request('http://localhost/pixels' + search, {
+      headers: guestKey ? { 'X-Pixel-Guest': guestKey } : {},
       method, body: method === 'GET' ? undefined : JSON.stringify({ configVersion: 3, ...data }),
     }), { params: Promise.resolve({ id: map._id.toString() }) });
   }
@@ -370,6 +374,103 @@ function eventFixture() {
   f.board.event = event;
   return { ...f, event, now };
 }
+
+test('only the owner can opt a public event into guest painting without changing its schedule', async () => {
+  const { call, map, owner, visitor, event, writes } = eventFixture();
+  const enable = { action: 'eventGuests', allowGuests: true };
+  const action = { ...turn, color: '#ff4500' };
+  assert.equal((await call(null)).headers.has('X-Pixel-Guest'), false);
+  assert.equal((await call(null, 'POST', action)).status, 401);
+  assert.equal((await call(null, 'PATCH', enable)).status, 403);
+  assert.equal((await call(visitor, 'PATCH', enable)).status, 403);
+  assert.equal((await call(owner, 'PATCH', { ...enable, allowGuests: 'true' })).status, 400);
+  map.isPrivate = true;
+  assert.equal((await call(owner, 'PATCH', enable)).status, 400);
+  map.isPrivate = false;
+  assert.equal(writes.length, 0);
+  assert.equal((await call(owner, 'PATCH', enable)).status, 200);
+  assert.deepEqual(writes[0].update, { $set: { 'event.allowGuests': true }, $inc: { configVersion: 1, version: 1 } });
+  event.allowGuests = true;
+  const key = (await call(null)).headers.get('X-Pixel-Guest');
+  assert.ok(key);
+  assert.equal((await call(owner, 'PATCH', { ...enable, allowGuests: false })).status, 200);
+  event.allowGuests = false;
+  assert.equal((await call(null, 'POST', action, '', key)).status, 401);
+  assert.equal((await call(visitor, 'POST', action, '', key)).status, 200);
+  assert.ok(writes.at(-1).update.$set['turns.' + visitor]);
+});
+
+test('guest balances survive reloads, span roofs, and stay separate from accounts and other browsers', async () => {
+  const { call, map, event, board, writes, visitor } = eventFixture();
+  event.allowGuests = true;
+  event.limit = 2;
+  event.unlocks.east = event.startAt;
+  const first = await call(null);
+  const key = first.headers.get('X-Pixel-Guest');
+  const second = (await call(null, 'GET', {}, '?since=7')).headers.get('X-Pixel-Guest');
+  assert.ok(key && second && key !== second);
+  assert.match(first.headers.get('cache-control'), /no-store/);
+  assert.ok(!(await first.text()).includes(key));
+  const id = guests.guestPlayerId(String(map._id), key);
+  assert.match(id, /^guest_[a-f0-9]{32}$/);
+  const action = { ...turn, color: '#ff4500' };
+  const replace = await call(null, 'POST', action, '', key);
+  assert.equal(replace.status, 200);
+  assert.equal((await replace.json()).allowance.remaining, 1);
+  assert.equal(writes[0].update.$set['paint.west.0_0'], action.color);
+  board.turns = { [id]: writes[0].update.$set['turns.' + id] };
+  const otherRoof = { ...action, areaId: 'east', point: [31, -6] };
+  const place = await call(null, 'POST', otherRoof, '', key);
+  assert.equal((await place.json()).allowance.remaining, 0);
+  board.turns[id] = writes[1].update.$set['turns.' + id];
+  const reload = await call(null, 'GET', {}, '?since=7', key);
+  assert.equal(reload.headers.has('X-Pixel-Guest'), false);
+  const state = await reload.json();
+  assert.equal(state.allowance.remaining, 0);
+  assert.equal(state.allowance.nextAt, board.turns[id][0] + 30000);
+  assert.equal(state.turns, undefined);
+  assert.equal((await call(null, 'POST', action, '', key)).status, 429);
+  assert.equal((await call(null, 'POST', action, '', second)).status, 200);
+  assert.equal((await call(visitor, 'POST', action, '', key)).status, 200);
+  assert.ok(writes.at(-1).update.$set['turns.' + visitor]);
+  board.turns[id][0] = Date.now() - 31000;
+  assert.equal((await call(null, 'POST', action, '', key)).status, 200);
+});
+
+test('guests have no owner rights and obey private maps, event phases, palette and roof checks', async () => {
+  const { call, map, board, owner, event, now, writes } = eventFixture();
+  event.allowGuests = true;
+  const key = (await call(null)).headers.get('X-Pixel-Guest');
+  const action = { ...turn, color: '#ff4500' };
+  const post = data => call(null, 'POST', data, '', key);
+  for (const invalid of [null, String(owner), key.slice(0, -1), guests.newGuestKey('other-map'),
+    (key.startsWith('a') ? 'b' : 'a') + key.slice(1)]) {
+    assert.equal((await call(null, 'POST', { ...action, userId: String(owner) }, '', invalid)).status, 401);
+  }
+  assert.equal((await call(null, 'PATCH', { action: 'snapshot' }, '', key)).status, 403);
+  assert.equal((await call(null, 'GET', {}, '?history=list', key)).status, 403);
+  assert.equal((await post({ ...action, action: 'erase' })).status, 403);
+  assert.equal((await post({ ...action, point: [99, 99] })).status, 403);
+  assert.equal((await post({ ...action, areaId: 'east', point: [31, -6] })).status, 403);
+  assert.equal((await post(turn)).status, 403);
+  map.isPrivate = true;
+  assert.equal((await call(null)).status, 403);
+  assert.equal((await post(action)).status, 403);
+  map.isPrivate = false;
+  event.startAt = now + 10000;
+  assert.equal((await post(action)).status, 403);
+  event.startAt = now - game.HOUR;
+  event.whiteAt = now - 1;
+  assert.equal((await post(action)).status, 403);
+  assert.equal(writes.length, 0);
+  const white = { ...action, color: '#ffffff' };
+  assert.equal((await post(white)).status, 200);
+  event.endAt = now;
+  assert.equal((await post(white)).status, 403);
+  delete board.event;
+  assert.equal((await post(action)).status, 401);
+  assert.equal(writes.length, 1);
+});
 
 test('Pixel Loss opens and closes at noon Pacific including its player-led white day', () => {
   const startAt = Date.parse('2026-12-15T12:00:00-08:00');

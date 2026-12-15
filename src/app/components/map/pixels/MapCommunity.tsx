@@ -45,7 +45,9 @@ function cooldownLabel(area: PixelArea) {
   return seconds ? seconds + " sec cooldown" : "Cooldown off";
 }
 
-function PixelBalance({ event, allowance, offset }: { event: PixelEvent; allowance?: Allowance; offset: number }) {
+function PixelBalance({ event, allowance, offset, guest }: {
+  event: PixelEvent; allowance?: Allowance; offset: number; guest: boolean;
+}) {
   const [now, setNow] = useState(Date.now);
   const pending = allowance?.refills.filter(t => t > now + offset) ?? [];
   const first = pending[0];
@@ -56,7 +58,7 @@ function PixelBalance({ event, allowance, offset }: { event: PixelEvent; allowan
   }, [first, offset]);
   return <div className={styles.allowance}>
     <strong>{event.limit - pending.length} / {event.limit} pixels ready</strong>
-    <span>{event.seconds}s refill · All roofs</span>
+    <span>{guest && "Guest · "}{event.seconds}s refill · All roofs</span>
   </div>;
 }
 
@@ -115,6 +117,7 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
   const owner = builder && board?.canManage;
   const [archive, setArchive] = useState<Archive | null>(null);
   const event = board?.event;
+  const guest = !user && !isPrivate && event?.allowGuests === true;
   const phase = board && event ? phaseAt(event, board.serverTime) : null;
   const live = phase !== "waiting" && phase !== "closed";
   const palette = event ? phase === "white" ? [WHITE] : EVENT_COLORS : colors;
@@ -304,7 +307,10 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
             <h2>{heading}</h2>
             <button aria-label="Close map panel" className={styles.close} onClick={() => show(null)}><CloseIcon fontSize="small" /></button>
           </div>
-          {panel === "account" ? <MapAccount onSignedIn={() => show(resume ? "pixels" : null)} /> : (
+          {panel === "account" ? <>
+            {guest && live && <button className={styles.secondary} onClick={() => show("pixels")}>Play as guest</button>}
+            <MapAccount onSignedIn={() => show(resume ? "pixels" : null)} />
+          </> : (
             <>
               {!board && !error && <p>Loading painting areas…</p>}
               {error && <p role="alert">{error} <button className={styles.link} onClick={() => void load()}>Refresh</button></p>}
@@ -315,7 +321,7 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
                       "Painting has closed. You can still explore and export the final artwork."}</p>
                   ) : active ? (
                     <>
-                      {event && <PixelBalance event={event} allowance={board.allowance} offset={clockOffset} />}
+                      {event && <PixelBalance event={event} allowance={board.allowance} offset={clockOffset} guest={guest} />}
                       {unlocked.length > 4 && <input type="search" aria-label="Search painting areas" placeholder="Search painting areas" value={search}
                         onChange={e => setSearch(e.target.value)} />}
                       {search && <div className={styles.results}>
@@ -346,7 +352,7 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
                       </div>}
                       <p aria-live="polite">{message || pixelHint()}</p>
                       <div className={styles.submit}>
-                        {user ? <PlaceButton nextAt={board.allowance?.nextAt ?? board.nextAt[active.id] ?? 0} offset={clockOffset}
+                        {user || guest ? <PlaceButton nextAt={board.allowance?.nextAt ?? board.nextAt[active.id] ?? 0} offset={clockOffset}
                           disabled={pending || !cell || (erasing && !currentColor)} showReady={!event}
                           erasing={erasing} overwrite={!!currentColor} place={place} /> :
                           <button className={styles.primary} onClick={() => { setResume(true); open("account"); }}>
@@ -359,7 +365,7 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
                 </>
               )}
               {owner && screen === "areas" && event && <>
-                <EventManager event={event} change={change} busy={pending}
+                <EventManager event={event} change={change} busy={pending} isPrivate={isPrivate}
                   archive={snapshot} preview={setArchive} />
                 <button className={styles.link} onClick={() => { setArchive(null); setScreen("paint"); }}>Back to live map</button>
               </>}

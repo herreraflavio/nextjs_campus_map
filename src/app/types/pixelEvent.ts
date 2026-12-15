@@ -19,6 +19,7 @@ export type PixelEvent = {
   whiteAt: number;
   limit: number;
   seconds: number;
+  allowGuests?: boolean;
   unlocks: Record<string, number>;
 };
 
@@ -98,7 +99,7 @@ export function rescheduleEvent(event: PixelEvent, startAt: number, whiteAt: num
   return { ...event, startAt, whiteAt, endAt, unlocks, archiveStartAt: event.archiveStartAt ?? event.startAt };
 }
 
-// One rolling window per person across all buildings. A used pixel becomes
+// One rolling window per player across all buildings. A used pixel becomes
 // available again exactly one window after its placement.
 export function allowanceAt(event: PixelEvent, recent: number[], now: number) {
   const duration = event.seconds * 1000;
