@@ -197,6 +197,41 @@ test('a print sets a single 300 ppi PNG density chunk without changing image dat
   await assert.rejects(print.withPrintDensity(new Blob(['not a PNG'])), /Invalid PNG/);
 });
 
+test('open roofs show the same clipped blue grid before and during painting at the initial zoom', () => {
+  const area = { ...west, borderWidth: 0 };
+  const editing = { draft: [], point: null };
+  function strokes(cellSize, options, roof = area) {
+    const resolution = grid.gridFor(roof).step / cellSize;
+    const frame = { center: { x: 0, y: 0 }, screen: { x: 30, y: 30 }, resolution, rotation: 0,
+      extent: { xmin: -1, ymin: -11, xmax: 21, ymax: 11 } };
+    let clipped = false, starts;
+    const result = [];
+    const ctx = {
+      save() {}, restore() { clipped = false; }, translate() {}, rotate() {}, scale() {}, fill() {},
+      beginPath() { starts = []; }, closePath() {}, clip() { clipped = true; },
+      moveTo(x, y) { starts.push([x, y]); }, lineTo() {},
+      stroke() { result.push({ clipped, starts, color: this.strokeStyle, width: this.lineWidth / resolution }); },
+    };
+    rendering.drawPixelLayer(ctx, frame, { areas: [roof], paint: {} }, options);
+    return result;
+  }
+  for (const size of [1.68, 3.37, 12]) {
+    const [lines, outline] = strokes(size, { eventGrid: true });
+    const [active] = strokes(size, { eventGrid: true, editing });
+    assert.equal(lines.clipped, true);
+    assert.deepEqual(lines.starts, [[0, -10], [5, -10], [10, -10], [15, -10], [0, -10], [0, -5], [0, 0], [0, 5]]);
+    assert.deepEqual(active.starts, lines.starts);
+    assert.ok(lines.width <= 1);
+    assert.equal(outline.clipped, false);
+    assert.equal(outline.color, '#145fc4');
+    assert.deepEqual(strokes(size, {}), []);
+    assert.deepEqual(strokes(size, { eventGrid: true }, { ...area, locked: true }), []);
+  }
+  assert.deepEqual(strokes(.84, { eventGrid: true })[0].starts, [[0, -10], [10, -10], [0, -10], [0, 0]]);
+  assert.equal(strokes(3.37, { editing }).length, 1);
+  assert.equal(strokes(7, { editing }).length, 2);
+});
+
 test('print pixels use frozen map coordinates, clip to roofs and omit the editor and offscreen areas', () => {
   const view = {
     width: 100, height: 80, resolution: 1, rotation: 0, center: { x: 10, y: 0 },
@@ -205,19 +240,20 @@ test('print pixels use frozen map coordinates, clip to roofs and omit the editor
   const frame = rendering.pixelFrame(view);
   view.center.x = 500;
   view.extent.xmax = 500;
-  const colors = [];
+  const colors = [], strokes = [];
   let clips = 0;
   const ctx = {
     save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {},
     translate(x, y) { assert.deepEqual([x, y], [50, 40]); },
-    rotate() {}, scale() {}, stroke() {}, clip() { clips++; },
+    rotate() {}, scale() {}, stroke() { strokes.push(this.strokeStyle); }, clip() { clips++; },
     getTransform: () => ({ a: 3.25, d: -3.25, e: 50, f: 40 }),
     fillRect(x, y, width) { colors.push({ x, width, color: this.fillStyle }); },
   };
   rendering.drawPixelLayer(ctx, frame, {
     areas: [west, east], paint: { west: { '0_0': '#112233', '1_0': '#445566' }, east: { '0_0': '#abcdef' } },
-  }, { print: true });
+  }, { print: true, eventGrid: true, editing: { draft: [[1, 2], [3, 4]], point: [2, 2], selectedId: 'west' } });
   assert.equal(clips, 1);
+  assert.deepEqual(strokes, ['#000']);
   assert.deepEqual(colors.map(cell => cell.color), ['#112233', '#445566']);
   assert.equal(colors[0].x + colors[0].width, colors[1].x);
   assert.equal(colors[0].x * 3.25 + 50, 18);

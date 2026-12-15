@@ -270,7 +270,8 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
 
   const heading = panel === "account" ? "Map account" : screen === "areas" ? event ? "Event settings" : "Pixel areas" :
     drawing ? "Draw boundary" : screen === "edit" ? (editing ? "Edit area" : "New area") : "Paint a pixel";
-  const showGrid = painting && !sketching && (!event || (screen === "paint" && live && !!active));
+  const eventGrid = !!event && live && !sketching && (!painting || screen === "paint");
+  const interactive = painting && !sketching && (!event || (screen === "paint" && live && !!active));
   function pixelHint() {
     if (!cell) return erasing ? "Tap a painted pixel to remove it." : "Choose a color and tap a pixel inside a blue area.";
     const label = "Cell " + (cell.col + 1) + ", " + (cell.row + 1);
@@ -283,11 +284,11 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
       {event && board && <EventBanner event={event} areas={available} offset={clockOffset}
         paint={board.paint} onRevision={onRevision} archived={!!snapshot}
         ready={drawingsReady} hidden={sketching} quiet={!!panel} />}
-      {board && (areas.length > 0 || showGrid) && (
-        <PixelCanvas board={{ ...board, paint: paint ?? {}, areas: display }} painting={showGrid && screen !== "edit"}
-          labelClicks={!!event && !sketching && (!panel || showGrid)} draft={showGrid ? vertices : []}
-          point={showGrid && screen === "paint" ? point : null} selectedId={active?.id}
-          onPick={showGrid && !pending && ((drawing && owner) || (screen === "paint" && !!active)) ? pick : null} />
+      {board && (areas.length > 0 || interactive) && (
+        <PixelCanvas board={{ ...board, paint: paint ?? {}, areas: display }} eventGrid={eventGrid}
+          painting={interactive && screen !== "edit"} labelClicks={!!event && !sketching && (!panel || interactive)}
+          draft={interactive ? vertices : []} point={interactive && screen === "paint" ? point : null} selectedId={active?.id}
+          onPick={interactive && !pending && ((drawing && owner) || (screen === "paint" && !!active)) ? pick : null} />
       )}
       <div className={styles.actions} data-event={!!event} hidden={sketching}>
         <button aria-label="Map profile" aria-expanded={panel === "account"} title="Map profile"

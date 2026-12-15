@@ -21,8 +21,11 @@ export function drawPixelLayer(
   ctx: CanvasRenderingContext2D,
   frame: NonNullable<ReturnType<typeof pixelFrame>>,
   board: PixelBoard,
-  { editing, print, scale = 1 }: { editing?: PixelEditing; print?: boolean; scale?: number } = {},
+  options: { editing?: PixelEditing; eventGrid?: boolean; print?: boolean; scale?: number } = {},
 ) {
+  const { print, scale = 1 } = options;
+  // Neither the print preview nor the final PNG should include play controls.
+  const { editing, eventGrid } = print ? {} : options;
   const { center, screen, rotation, resolution, extent } = frame;
   ctx.save();
   ctx.translate(screen.x, screen.y);
@@ -47,7 +50,8 @@ export function drawPixelLayer(
   for (const area of board.areas) {
     const paint = board.paint[area.id];
     const border = area.borderWidth ?? 1;
-    if (!paint && !editing && !border) continue;
+    const highlight = !area.locked && (editing || eventGrid);
+    if (!paint && !highlight && !border) continue;
     const { left, bottom, right, top, step } = gridFor(area);
     if (!extent || left > extent.xmax || right < extent.xmin || top < extent.ymin || bottom > extent.ymax) continue;
     const snap = matrix && step * matrix.a >= 1;
@@ -70,18 +74,23 @@ export function drawPixelLayer(
         ctx.fillRect(x0, y0, step, step);
       }
     }
-    if (editing && !area.locked && step / resolution >= 7) {
+    // Wider opening views fit more unlocked roofs. When individual cells
+    // become too small, keep every second, fourth, etc. real grid line.
+    const cellSize = step / resolution;
+    if (highlight && (eventGrid || cellSize >= 7)) {
+      const stride = 2 ** Math.max(0, Math.ceil(Math.log2(1.5 / cellSize)));
+      const gap = step * stride;
       ctx.beginPath();
-      for (let i = Math.max(0, Math.floor((extent.xmin - left) / step)); left + i * step < Math.min(extent.xmax, right); i++) {
-        ctx.moveTo(x + i * step, y);
-        ctx.lineTo(x + i * step, top - center.y);
+      for (let i = Math.max(0, Math.floor((extent.xmin - left) / gap)); left + i * gap < Math.min(extent.xmax, right); i++) {
+        ctx.moveTo(x + i * gap, y);
+        ctx.lineTo(x + i * gap, top - center.y);
       }
-      for (let i = Math.max(0, Math.floor((extent.ymin - bottom) / step)); bottom + i * step < Math.min(extent.ymax, top); i++) {
-        ctx.moveTo(x, y + i * step);
-        ctx.lineTo(right - center.x, y + i * step);
+      for (let i = Math.max(0, Math.floor((extent.ymin - bottom) / gap)); bottom + i * gap < Math.min(extent.ymax, top); i++) {
+        ctx.moveTo(x, y + i * gap);
+        ctx.lineTo(right - center.x, y + i * gap);
       }
-      ctx.lineWidth = resolution;
-      ctx.strokeStyle = "#153f6850";
+      ctx.lineWidth = eventGrid ? Math.min(resolution, gap * .18) : resolution;
+      ctx.strokeStyle = eventGrid ? (editing ? "#0861dfaa" : "#1264d678") : "#153f6850";
       ctx.stroke();
     }
     if (editing?.point && area.id === editing.selectedId) {
@@ -95,11 +104,11 @@ export function drawPixelLayer(
       }
     }
     ctx.restore();
-    if ((editing && !area.locked) || border) {
+    if (highlight || border) {
       path(area.vertices);
       ctx.lineJoin = "round";
-      ctx.lineWidth = resolution * (editing && !area.locked ? 2.5 : border * scale);
-      ctx.strokeStyle = area.locked ? "#33415577" : editing ? "#145fc4" : "#000";
+      ctx.lineWidth = resolution * (highlight ? (editing ? 2.5 : 1.75) : border * scale);
+      ctx.strokeStyle = area.locked ? "#33415577" : highlight ? "#145fc4" : "#000";
       ctx.stroke();
     }
   }
