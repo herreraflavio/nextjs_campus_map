@@ -222,3 +222,12 @@
 @media (max-width: 768px) and (max-height: 725px) {
   [data-map-body] .actions[data-event="true"] { top: 58px; max-height: max(82px, calc(100% - 154px)); }
 }
+
+/* Keep a docked popup clear of wrapped buttons. Keep the profile at the right. */
+:global(.esri-view:has(.esri-popup--is-docked-top-right)) ~ .actions:not([hidden]) {
+  max-height: none;
+}
+:global(.esri-view-height-xsmall:has(.esri-popup--is-docked-top-right)) ~ .actions:not([hidden]) {
+  flex-flow: row-reverse nowrap;
+  width: auto;
+}

@@ -16,6 +16,28 @@
   z-index: 2001;
 }
 
+/* Leave the top-right tools their 10px inset, 42px button and 10px gap.
+   The left margin keeps a narrow dock clear of the calendar and directions. */
+.mapView :global(.esri-popup--is-docked-top-right) {
+  margin-right: 62px;
+  margin-left: 58px;
+}
+
+/* In short map views the toolbar runs across the top while docked. */
+.mapView:global(.esri-view-height-xsmall) :global(.esri-popup--is-docked-top-right) {
+  margin-top: 62px;
+}
+
+.mapView:global(.esri-view-height-xsmall) :global(.esri-popup--is-docked-top-right .esri-popup__main-container) {
+  max-height: 100% !important;
+}
+
+/* A long heading must leave room for the scrollable details on phones. */
+.mapView:global(.esri-view-width-xsmall) :global(.esri-popup--is-docked-top-right .esri-features__heading) {
+  max-height: 3lh;
+  overflow-y: auto;
+}
+
 /* Keep the native UI margins above attribution while stacking navigation. */
 .mapView :global(.esri-ui-bottom-left) {
   flex-direction: column;
