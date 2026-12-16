@@ -17,6 +17,7 @@ function load(file, mocks = {}) {
 }
 
 const grid = load('types/pixelGrid.ts');
+const { watchPixelClicks } = load('components/map/pixels/pixelClicks.ts');
 const guests = load('../lib/pixelGuest.ts');
 process.env.NEXTAUTH_SECRET = 'local-pixel-tests-only';
 const west = {
@@ -27,6 +28,46 @@ const east = {
   ...west, id: 'east', name: 'East', pixelSize: 10, cooldownSeconds: 0,
   vertices: west.vertices.map(([x, y]) => [x + 25, y]),
 };
+
+test('left clicks and taps select while a secondary mouse click paints its own point once', () => {
+  const handlers = new Map(), picks = [], labels = [];
+  const view = {
+    on(name, handler) {
+      handlers.set(name, handler);
+      return { remove: () => handlers.delete(name) };
+    },
+  };
+  function click(button, pointerType, x) {
+    const event = { button, x, y: 3, native: { pointerType }, mapPoint: { x, y: -4 }, stopPropagation() {} };
+    // A delayed click must not select again after an immediate placement.
+    handlers.get('immediate-click')?.(event);
+    handlers.get('click')?.(event);
+  }
+  const stop = watchPixelClicks(view, (point, action) => picks.push([point, action]), x => {
+    if (x !== 12) return false;
+    labels.push(x);
+    return true;
+  });
+  click(0, 'mouse', 1);
+  click(2, 'mouse', 33);
+  click(0, 'touch', 4);
+  click(0, 'mouse', 12);
+  click(1, 'mouse', 6);
+  click(2, 'touch', 7);
+  click(2, 'pen', 8);
+  assert.deepEqual(picks, [[[1, -4], 'select'], [[33, -4], 'place'], [[4, -4], 'select']]);
+  assert.deepEqual(labels, [12]);
+  stop();
+  assert.equal(handlers.size, 0);
+
+  const stopBrowsing = watchPixelClicks(view, null, x => { labels.push(x); return true; });
+  assert.equal(handlers.has('immediate-click'), false);
+  click(2, 'mouse', 5);
+  click(0, 'mouse', 9);
+  assert.deepEqual(labels, [12, 9]);
+  stopBrowsing();
+  assert.equal(handlers.size, 0);
+});
 
 test('a stable geographic grid uses each boundary’s size and corrects for latitude', () => {
   assert.equal(grid.DEFAULT_PIXEL_SIZE, 5);

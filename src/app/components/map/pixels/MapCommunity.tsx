@@ -202,7 +202,8 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
     if (!painting) setArchive(null);
   }, [canErase, painting]);
 
-  function pick(p: XY) {
+  function pick(p: XY, action: "select" | "place") {
+    if (pending || (action === "place" && (screen !== "paint" || erasing))) return;
     if (drawing) {
       if (vertices.length >= MAX_VERTICES) return setMessage("Finish the boundary or undo a corner.");
       setVertices(v => [...v, p]);
@@ -215,7 +216,8 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
       setMessage(area.name + " opens " + eventDate(event.unlocks[area.id]) + ".");
       return;
     }
-    if (!board || !area || !pickCell(area, p)) {
+    const hit = area && pickCell(area, p);
+    if (!board || !area || !hit) {
       setSelection(null);
       setMessage("Pick a cell with its center inside a blue boundary.");
       return;
@@ -223,6 +225,8 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
     setAreaId(area.id);
     setSelection({ point: p, version: board.configVersion });
     setMessage("");
+    // Use the click itself even if a different roof or cell was selected.
+    if (action === "place") void place(area, p, hit.key);
   }
 
   function choose(id: string) {
@@ -243,12 +247,18 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
     setMessage("");
   }
 
-  async function place() {
-    if (!live || !active || !point || !cell || (erasing && (!currentColor || !canErase))) return;
+  function nextTurn(id: string) {
+    return board?.allowance?.nextAt ?? board?.nextAt[id] ?? 0;
+  }
+
+  async function place(area: PixelArea, target: XY, key: string) {
+    if (!live || pending || (!user && !guest) || nextTurn(area.id) > Date.now() + clockOffset) return;
+    const previous = paint?.[area.id]?.[key];
+    if (erasing && (!previous || !canErase)) return;
     setMessage("");
-    const edit = erasing ? { action: "erase", color: currentColor } : { color: ink };
-    if (await change("POST", { areaId: active.id, point, ...edit })) {
-      setMessage(erasing ? "Pixel removed." : currentColor ? "Pixel replaced." : "Pixel placed.");
+    const edit = erasing ? { action: "erase", color: previous } : { color: ink };
+    if (await change("POST", { areaId: area.id, point: target, ...edit })) {
+      setMessage(erasing ? "Pixel removed." : previous ? "Pixel replaced." : "Pixel placed.");
       setSelection(null);
     }
   }
@@ -282,7 +292,15 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
   const player = !!event && interactive && !builder;
   const loadError = error && <p role="alert">{error} <button className={styles.link} onClick={() => void load()}>Refresh</button></p>;
   function pixelHint() {
-    if (!cell) return erasing ? "Tap a painted pixel to remove it." : "Choose a color and tap a pixel inside a blue area.";
+    if (!cell) {
+      if (erasing) return "Tap a painted pixel to remove it.";
+      const tapHint = "Choose a color and tap a pixel inside a blue area.";
+      if (!user && !guest) return tapHint;
+      return <>
+        <span className={styles.tapHint}>{tapHint}</span>
+        <span className={styles.mouseHint}>Choose a color. Inside a blue area, left-click to select or right-click to paint.</span>
+      </>;
+    }
     const label = "Cell " + (cell.col + 1) + ", " + (cell.row + 1);
     if (!currentColor) return erasing ? "This cell is empty. Choose a painted pixel." : label + " selected";
     return label + (erasing ? " · Removes " : " · Replaces ") + currentColor;
@@ -297,7 +315,7 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
         <PixelCanvas board={{ ...board, paint: paint ?? {}, areas: display }} eventGrid={eventGrid}
           painting={interactive && screen !== "edit"} labelClicks={!!event && !sketching && (!panel || interactive)}
           draft={interactive ? vertices : []} point={interactive && screen === "paint" ? point : null} selectedId={active?.id}
-          onPick={interactive && !pending && ((drawing && owner) || (screen === "paint" && !!active)) ? pick : null} />
+          onPick={interactive && ((drawing && owner) || (screen === "paint" && !!active)) ? pick : null} />
       )}
       <div className={styles.actions} data-event={!!event} hidden={sketching}>
         <button aria-label="Map profile" aria-expanded={panel === "account"} title="Map profile"
@@ -373,9 +391,10 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
                       <div className={styles.paintFooter}>
                         <p aria-live="polite">{message || pixelHint()}</p>
                         <div className={styles.submit}>
-                          {user || guest ? <PlaceButton nextAt={board.allowance?.nextAt ?? board.nextAt[active.id] ?? 0} offset={clockOffset}
+                          {user || guest ? <PlaceButton nextAt={nextTurn(active.id)} offset={clockOffset}
                             disabled={pending || !cell || (erasing && !currentColor)} showReady={!event}
-                            erasing={erasing} overwrite={!!currentColor} place={place} /> :
+                            erasing={erasing} overwrite={!!currentColor}
+                            place={() => { if (point && cell) void place(active, point, cell.key); }} /> :
                             <button className={styles.primary} onClick={() => { setResume(true); open("account"); }}>
                               {erasing ? "Sign in to erase" : "Sign in to paint"}
                             </button>}

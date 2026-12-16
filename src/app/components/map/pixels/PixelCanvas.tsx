@@ -7,6 +7,7 @@ import { hitsLabel, type LabelBox, type MapLabel } from "@/app/types/mapLabel";
 import { labelsLayerRef, MapViewRef } from "../arcgisRefs";
 import { openBuildingPopup } from "../sidebar/useMapDrawings";
 import { watchRoofZoom } from "./roofZoom";
+import { watchPixelClicks, type PixelPick } from "./pixelClicks";
 import styles from "./MapCommunity.module.css";
 
 type Props = PixelEditing & {
@@ -14,7 +15,7 @@ type Props = PixelEditing & {
   eventGrid: boolean;
   painting: boolean;
   labelClicks?: boolean;
-  onPick: ((point: XY) => void) | null;
+  onPick: PixelPick | null;
 };
 
 // Draw in map coordinates, using the view's current translation, scale and
@@ -109,20 +110,14 @@ export default function PixelCanvas(props: Props) {
     const hover = labels ? view.on("pointer-move", event => {
       host.style.cursor = target(event.x, event.y) ? "pointer" : "";
     }) : null;
-    const handle = view.on("click", event => {
-      const hit = labels && target(event.x, event.y);
-      if (hit && openBuildingPopup(hit.id)) {
-        event.stopPropagation();
-        return;
-      }
-      const point = event.mapPoint;
-      if (!point || !picking) return;
-      event.stopPropagation();
-      if (view.popup?.visible) view.closePopup();
-      latest.current.onPick?.([point.x, point.y]);
-    });
+    const stopClicks = watchPixelClicks(view,
+      picking ? (point, action) => latest.current.onPick?.(point, action) : null,
+      (x, y) => {
+        const hit = labels && target(x, y);
+        return !!hit && openBuildingPopup(hit.id);
+      });
     return () => {
-      handle.remove();
+      stopClicks();
       hover?.remove();
       if (labels && host) host.style.cursor = "";
       if (picking && !view.destroyed) view.popupEnabled = popupEnabled;

@@ -102,8 +102,9 @@ export default function EventBanner({ event, areas, offset, ready, hidden, quiet
           <li>{event.allowGuests ? "Play as a guest or sign in with the profile button." :
             "Sign in or create an account with the profile button."} Tap a roof label to read its challenge.</li>
           <li>Open the pencil, choose an unlocked roof and pick one of {EVENT_COLORS.length} colors.</li>
-          <li>Zoom in, tap a cell inside the roof and choose <b>Place pixel</b> or <b>Replace pixel</b>. Anyone can paint
-            over a pixel. Only the map owner can erase it.</li>
+          <li>Zoom in, tap or left-click a cell and choose <b>Place pixel</b> or <b>Replace pixel</b>.
+            You can also right-click a cell to paint it immediately. Anyone can paint over a pixel.
+            Only the map owner can erase it.</li>
         </ol>
         <p>You have <b>{event.limit} {event.limit === 1 ? "pixel" : "pixels"}</b> across all roofs.
           Each one refills {event.seconds} {event.seconds === 1 ? "second" : "seconds"} after you use it.

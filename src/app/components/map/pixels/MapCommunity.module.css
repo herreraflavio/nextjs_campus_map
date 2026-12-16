@@ -89,6 +89,11 @@
 .panel h2, .panel p { margin: 0; }
 .panel h2 { font-size: 17px; }
 .panel p { font-size: 13px; color: #4c5d71; }
+.mouseHint { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .mouseHint { display: inline; }
+  .tapHint { display: none; }
+}
 .panel p[role="alert"], .panel .danger { color: #b02533; }
 .panel label { display: grid; gap: 4px; font-size: 12px; font-weight: bold; }
 .panel input, .panel select {
