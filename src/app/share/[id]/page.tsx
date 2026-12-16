@@ -32,12 +32,12 @@ export async function generateMetadata(
   };
 }
 
-export default async function Page({ params }: PageProps) {
-  const { id } = await params;
+export default async function Page({ params, searchParams }: PageProps) {
+  const [{ id }, query] = await Promise.all([params, searchParams]);
 
   return (
     <MapProvider mapId={id}>
-      <div className={styles.shell}>
+      <div className={styles.shell} data-game-embed={query.embed === "pixelloss" || undefined}>
         <MapShell>
           <div className={styles.body} data-map-body>
             <aside className={styles.sidebar}>

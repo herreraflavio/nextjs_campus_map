@@ -1,7 +1,23 @@
 import { paintLabel, type LabelBox, type MapLabel } from "@/app/types/mapLabel";
-import { gridFor, pickCell, type PixelBoard, type XY } from "@/app/types/pixelGrid";
+import { gridFor, pickCell, type Paint, type PixelBoard, type XY } from "@/app/types/pixelGrid";
 
 export type PixelEditing = { draft: XY[]; point: XY | null; selectedId?: string };
+
+// usePixelBoard replaces the affected roof's paint object on every edit.
+// Reuse decoded cells across camera frames without retaining old boards.
+type Cell = { col: number; row: number; color: string };
+const cellCache = new WeakMap<Paint, Cell[]>();
+function paintedCells(paint: Paint): Cell[] {
+  const cached = cellCache.get(paint);
+  if (cached) return cached;
+  const cells: Cell[] = [];
+  for (const key in paint) {
+    const [col, row] = key.split("_").map(Number);
+    cells.push({ col, row, color: paint[key] });
+  }
+  cellCache.set(paint, cells);
+  return cells;
+}
 
 // Snapshot the transform before an asynchronous export. Panning the live
 // view while the PNG is encoded must not shift the artwork on the print.
@@ -63,10 +79,11 @@ export function drawPixelLayer(
       ctx.fillStyle = area.id === editing.selectedId ? "#1469db18" : "#1469db0d";
       ctx.fill();
     }
-    for (const key in paint) {
-      const [col, row] = key.split("_").map(Number);
-      ctx.fillStyle = paint[key];
+    for (const { col, row, color } of paint ? paintedCells(paint) : []) {
       const x0 = x + col * step, y0 = y + row * step;
+      if (!print && (x0 + step < extent.xmin - center.x || x0 > extent.xmax - center.x ||
+          y0 + step < extent.ymin - center.y || y0 > extent.ymax - center.y)) continue;
+      ctx.fillStyle = color;
       if (snap) {
         const left = snapX(x0), bottom = snapY(y0);
         ctx.fillRect(left, bottom, snapX(x0 + step) - left, snapY(y0 + step) - bottom);

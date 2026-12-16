@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import SearchIcon from "@mui/icons-material/Search";
 import PersonOutlineIcon from "@mui/icons-material/PersonOutline";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import BackspaceOutlinedIcon from "@mui/icons-material/BackspaceOutlined";
@@ -99,6 +100,11 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
   const [editingId, setEditingId] = useState("");
   const [polygonId, setPolygonId] = useState("");
   const [search, setSearch] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (searchOpen) searchInput.current?.focus({ preventScroll: true });
+  }, [searchOpen]);
   const [preview, setPreview] = useState<Pick<PixelArea, "label" | "borderWidth"> | null>(null);
   const publish = usePublishAreas();
   const drawings = useFinalizedDrawings();
@@ -251,6 +257,7 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
     setMessage("");
     setResume(false);
     setSearch("");
+    setSearchOpen(false);
     if (next === "pixels") {
       setScreen("paint");
       setVertices([]);
@@ -272,6 +279,8 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
     drawing ? "Draw boundary" : screen === "edit" ? (editing ? "Edit area" : "New area") : "Paint a pixel";
   const eventGrid = !!event && live && !sketching && (!painting || screen === "paint");
   const interactive = painting && !sketching && (!event || (screen === "paint" && live && !!active));
+  const player = !!event && interactive && !builder;
+  const loadError = error && <p role="alert">{error} <button className={styles.link} onClick={() => void load()}>Refresh</button></p>;
   function pixelHint() {
     if (!cell) return erasing ? "Tap a painted pixel to remove it." : "Choose a color and tap a pixel inside a blue area.";
     const label = "Cell " + (cell.col + 1) + ", " + (cell.row + 1);
@@ -302,7 +311,7 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
           loading={!drawingsReady || pending || (!board && !error)} />
       </div>
       {panel && (
-        <section className={styles.panel} data-event={!!event} aria-label={heading} hidden={sketching}
+        <section className={styles.panel} data-event={!!event} data-player={player || undefined} aria-label={heading} hidden={sketching}
           onKeyDown={e => { if (e.key === "Escape") show(null); }}>
           <div className={styles.heading}>
             <h2>{heading}</h2>
@@ -314,7 +323,7 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
           </> : (
             <>
               {!board && !error && <p>Loading painting areas…</p>}
-              {error && <p role="alert">{error} <button className={styles.link} onClick={() => void load()}>Refresh</button></p>}
+              {!player && loadError}
               {board && screen === "paint" && (
                 <>
                   {event && !live ? (
@@ -323,42 +332,54 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
                   ) : active ? (
                     <>
                       {event && <PixelBalance event={event} allowance={board.allowance} offset={clockOffset} guest={guest} />}
-                      {unlocked.length > 4 && <input type="search" aria-label="Search painting areas" placeholder="Search painting areas" value={search}
-                        onChange={e => setSearch(e.target.value)} />}
-                      {search && <div className={styles.results}>
-                        {unlocked.filter(matches).map(a => <button key={a.id} className={styles.link}
-                          onClick={() => { choose(a.id); setSearch(""); }}>{a.name}</button>)}
-                        {!unlocked.some(matches) && <p>No matching open areas.</p>}
-                      </div>}
-                      <div className={styles.row}>
-                        <select aria-label="Painting area" value={active.id} onChange={e => choose(e.target.value)}>
-                          {unlocked.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-                        </select>
-                        <button className={styles.link} onClick={() => choose(active.id)}>Zoom to area</button>
-                      </div>
-                      <p>{active.pixelSize} m pixels · {event ? phase === "white" ? "White only" :
-                        unlocked.length + " of " + areas.length + " roofs open" : cooldownLabel(active)}</p>
-                      <div className={styles.palette} data-event={!!event} role="group" aria-label="Pixel color">
-                        {palette.map(value => <button key={value} title={value} aria-label={"Color " + value}
-                          aria-pressed={!erasing && ink === value} onClick={() => chooseColor(value)}
-                          style={{ background: value }}>{!erasing && ink === value && <CheckIcon fontSize="small" />}</button>)}
-                      </div>
-                      {canErase && <div className={styles.row}>
-                        {!event && <label className={styles.custom}>Custom color<input type="color" value={color}
-                          onClick={() => chooseColor(color)} onChange={e => chooseColor(e.target.value)} /></label>}
-                        <button className={styles.eraser} aria-pressed={erasing} disabled={pending}
-                          onClick={() => { setErasing(!erasing); setMessage(""); }}>
-                          <BackspaceOutlinedIcon fontSize="small" /> Eraser
-                        </button>
-                      </div>}
-                      <p aria-live="polite">{message || pixelHint()}</p>
-                      <div className={styles.submit}>
-                        {user || guest ? <PlaceButton nextAt={board.allowance?.nextAt ?? board.nextAt[active.id] ?? 0} offset={clockOffset}
-                          disabled={pending || !cell || (erasing && !currentColor)} showReady={!event}
-                          erasing={erasing} overwrite={!!currentColor} place={place} /> :
-                          <button className={styles.primary} onClick={() => { setResume(true); open("account"); }}>
-                            {erasing ? "Sign in to erase" : "Sign in to paint"}
+                      <div className={styles.paintOptions} data-search={searchOpen}>
+                        {player && loadError}
+                        {unlocked.length > 4 && <div className={styles.areaSearch}>
+                          <input ref={searchInput} type="search" aria-label="Search painting areas" placeholder="Search painting areas" value={search}
+                            onChange={e => setSearch(e.target.value)} />
+                          {search && <div className={styles.results}>
+                            {unlocked.filter(matches).map(a => <button key={a.id} className={styles.link}
+                              onClick={() => { choose(a.id); setSearch(""); setSearchOpen(false); }}>{a.name}</button>)}
+                            {!unlocked.some(matches) && <p>No matching open areas.</p>}
+                          </div>}
+                        </div>}
+                        <div className={styles.row}>
+                          <select aria-label="Painting area" value={active.id} onChange={e => choose(e.target.value)}>
+                            {unlocked.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                          </select>
+                          <button className={styles.link} onClick={() => choose(active.id)}>Zoom to area</button>
+                          {player && unlocked.length > 4 && <button className={styles.searchButton}
+                            aria-label="Find a roof" aria-expanded={searchOpen}
+                            onClick={() => { setSearch(""); setSearchOpen(!searchOpen); }}>
+                            <SearchIcon fontSize="small" />
                           </button>}
+                        </div>
+                        <p>{active.pixelSize} m pixels · {event ? phase === "white" ? "White only" :
+                          unlocked.length + " of " + areas.length + " roofs open" : cooldownLabel(active)}</p>
+                        <div className={styles.palette} data-event={!!event} role="group" aria-label="Pixel color">
+                          {palette.map(value => <button key={value} title={value} aria-label={"Color " + value}
+                            aria-pressed={!erasing && ink === value} onClick={() => chooseColor(value)}
+                            style={{ background: value }}>{!erasing && ink === value && <CheckIcon fontSize="small" />}</button>)}
+                        </div>
+                        {canErase && <div className={styles.row}>
+                          {!event && <label className={styles.custom}>Custom color<input type="color" value={color}
+                            onClick={() => chooseColor(color)} onChange={e => chooseColor(e.target.value)} /></label>}
+                          <button className={styles.eraser} aria-pressed={erasing} disabled={pending}
+                            onClick={() => { setErasing(!erasing); setMessage(""); }}>
+                            <BackspaceOutlinedIcon fontSize="small" /> Eraser
+                          </button>
+                        </div>}
+                      </div>
+                      <div className={styles.paintFooter}>
+                        <p aria-live="polite">{message || pixelHint()}</p>
+                        <div className={styles.submit}>
+                          {user || guest ? <PlaceButton nextAt={board.allowance?.nextAt ?? board.nextAt[active.id] ?? 0} offset={clockOffset}
+                            disabled={pending || !cell || (erasing && !currentColor)} showReady={!event}
+                            erasing={erasing} overwrite={!!currentColor} place={place} /> :
+                            <button className={styles.primary} onClick={() => { setResume(true); open("account"); }}>
+                              {erasing ? "Sign in to erase" : "Sign in to paint"}
+                            </button>}
+                        </div>
                       </div>
                     </>
                   ) : <p>{owner ? "Draw a boundary to let people paint on this map." : "The owner hasn’t opened a painting area yet."}</p>}

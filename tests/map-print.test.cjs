@@ -266,6 +266,26 @@ test('open roofs show the same clipped blue grid before and during painting at t
   assert.equal(strokes(7, { editing }).length, 2);
 });
 
+test('panning only paints visible cells and picks up replacements and erases on the next frame', () => {
+  const colors = [];
+  const ctx = {
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {},
+    translate() {}, rotate() {}, scale() {}, clip() {}, fillRect() { colors.push(this.fillStyle); },
+  };
+  const draw = (paint, xmin) => {
+    colors.length = 0;
+    const frame = { center: { x: xmin + 2, y: -8 }, screen: { x: 10, y: 10 }, resolution: .2,
+      rotation: 0, extent: { xmin, xmax: xmin + 4, ymin: -10, ymax: -6 } };
+    rendering.drawPixelLayer(ctx, frame, { areas: [{ ...west, borderWidth: 0 }], paint: { west: paint } });
+    return colors;
+  };
+  const first = { '0_0': '#112233', '2_0': '#445566', '0_2': '#abcdef' };
+  assert.deepEqual(draw(first, 3), ['#112233']);
+  assert.deepEqual(draw(first, 11), ['#445566']);
+  assert.deepEqual(draw({ ...first, '2_0': '#000000' }, 11), ['#000000']);
+  assert.deepEqual(draw({}, 11), []);
+});
+
 test('print pixels use frozen map coordinates, clip to roofs and omit the editor and offscreen areas', () => {
   const view = {
     width: 100, height: 80, resolution: 1, rotation: 0, center: { x: 10, y: 0 },
