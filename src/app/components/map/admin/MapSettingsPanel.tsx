@@ -105,6 +105,7 @@ export default function MapSettingsPanel({ canEdit = false }: { canEdit?: boolea
   const [zoom, setZoom] = useState(10);
   const [layers, setLayers] = useState<FeatureLayerConfig[]>([]);
   const [mapTile, setMapTile] = useState<string | null>(null);
+  const [mapTileVisible, setMapTileVisible] = useState(true);
   const [baseMap, setBaseMap] = useState<string | null>(null);
   const [apiSources, setApiSources] = useState<string[]>(DEFAULT_APISOURCES);
   const [sourceTabs, setSourceTabs] = useState<ApiSourceTab[]>([]);
@@ -201,6 +202,7 @@ export default function MapSettingsPanel({ canEdit = false }: { canEdit?: boolea
       );
       setLayers(featureLayers);
       setMapTile(settingsRef.current.mapTile);
+      setMapTileVisible(settingsRef.current.mapTileVisible !== false);
       setIcons(normalizeMapIcons(settingsRef.current.mapIcons));
       setBaseMap(settingsRef.current.baseMap);
 
@@ -253,6 +255,7 @@ export default function MapSettingsPanel({ canEdit = false }: { canEdit?: boolea
     const layersSorted = normalizeLayers(layers);
     settingsRef.current.featureLayers = layersSorted;
     settingsRef.current.mapTile = normalizeMapTile(mapTile);
+    settingsRef.current.mapTileVisible = mapTileVisible;
     settingsRef.current.mapIcons = icons;
     settingsRef.current.baseMap = baseMap;
 
@@ -272,6 +275,7 @@ export default function MapSettingsPanel({ canEdit = false }: { canEdit?: boolea
         constraints: s.constraints,
         featureLayers: layersSorted,
         mapTile: s.mapTile,
+        mapTileVisible,
         mapIcons: icons,
         baseMap,
         apiSources: deduped,
@@ -293,6 +297,7 @@ export default function MapSettingsPanel({ canEdit = false }: { canEdit?: boolea
         normalizeLayers((s.featureLayers ?? []) as Partial<FeatureLayerConfig>[]),
       );
       setMapTile(s.mapTile);
+      setMapTileVisible(s.mapTileVisible !== false);
       setIcons(normalizeMapIcons(s.mapIcons));
       setBaseMap(s.baseMap);
       setZoom(s.zoom);
@@ -431,6 +436,8 @@ export default function MapSettingsPanel({ canEdit = false }: { canEdit?: boolea
               setFieldNameById={setFieldNameById}
               mapTile={mapTile}
               setMapTile={setMapTile}
+              mapTileVisible={mapTileVisible}
+              setMapTileVisible={setMapTileVisible}
               baseMap={baseMap}
               setBaseMap={setBaseMap}
               onCapture={handleCapture}

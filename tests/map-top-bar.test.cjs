@@ -225,6 +225,19 @@ test('map API validates, authorizes, persists, reloads, and preserves settings f
   const custom = 'https://example.test/tiles/MapServer';
   assert.equal((await saveTile(custom)).status, 200);
   assert.equal(map.settings.mapTile, custom);
+  assert.equal(map.settings.mapTileVisible, true);
+  const imagery = { ...body.settings, mapTile: custom, baseMap: 'arcgis/imagery/standard', mapTileVisible: false };
+  assert.equal((await post({ ...body, settings: { ...imagery, mapTileVisible: 'false' } })).status, 400);
+  assert.equal((await post({ ...body, settings: imagery })).status, 200);
+  assert.equal((await post(body)).status, 200); // Unrelated edits may omit the layer defaults.
+  const satellite = await (await route.GET(new Request('http://localhost/api/maps/map'), context)).json();
+  for (const { settings } of [satellite, load('src/lib/liteMap.ts').createLiteMapPayload(map)]) {
+    assert.equal(settings.baseMap, imagery.baseMap);
+    assert.equal(settings.mapTile, custom);
+    assert.equal(settings.mapTileVisible, false);
+  }
+  assert.equal((await post({ ...body, settings: { ...imagery, mapTileVisible: true } })).status, 200);
+  assert.equal(map.settings.mapTileVisible, true);
   assert.equal((await saveTile('')).status, 200);
   assert.equal((await post(body)).status, 200); // Older clients may omit mapTile.
   const afterClear = await (await route.GET(new Request('http://localhost/api/maps/map'), context)).json();

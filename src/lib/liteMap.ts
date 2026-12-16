@@ -76,6 +76,7 @@ type LiteMapDoc = {
     constraints?: any;
     featureLayers?: any[] | null;
     mapTile?: string | null;
+    mapTileVisible?: boolean;
     mapIcons?: MapIcons;
     baseMap?: string | null;
     apiSources?: string[];
@@ -482,6 +483,7 @@ export function createLiteMapPayload(map: LiteMapDoc) {
         ? map.settings.zoom
         : DEFAULT_ZOOM,
       mapTile: normalizeMapTile(map.settings?.mapTile),
+      mapTileVisible: map.settings?.mapTileVisible !== false,
       mapIcons: normalizeMapIcons(map.settings?.mapIcons),
       baseMap: map.settings?.baseMap ?? null,
       apiSources: Array.isArray(map.settings?.apiSources)

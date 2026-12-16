@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Box, Typography, TextField, Slider, Button } from "@mui/material";
+import { Box, Typography, TextField, Slider, Button, Checkbox, FormControlLabel } from "@mui/material";
 import MyLocationIcon from "@mui/icons-material/MyLocation";
 
 const centerDefs = [
@@ -72,6 +72,8 @@ interface Props {
 
   mapTile: string | null;
   setMapTile: (value: string) => void;
+  mapTileVisible: boolean;
+  setMapTileVisible: (value: boolean) => void;
 
   baseMap: string | null;
   setBaseMap: (value: string) => void;
@@ -93,6 +95,8 @@ export default function MapControls({
   setFieldNameById,
   mapTile,
   setMapTile,
+  mapTileVisible,
+  setMapTileVisible,
   baseMap,
   setBaseMap,
   onCapture,
@@ -664,6 +668,12 @@ export default function MapControls({
             />
           </div>
         </Box>
+        <FormControlLabel
+          label="Show campus map graphic by default"
+          disabled={!mapTile?.trim()}
+          control={<Checkbox size="small" checked={!!mapTile?.trim() && mapTileVisible}
+            onChange={(_, checked) => setMapTileVisible(checked)} />}
+        />
       </Box>
       {/* --- Base Map  --- */}
       <Box

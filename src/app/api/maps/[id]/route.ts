@@ -398,6 +398,7 @@ function isSaveSettings(x: any): x is SaveSettings {
     (typeof x.mapTile === "undefined" ||
       x.mapTile === null ||
       typeof x.mapTile === "string") &&
+    (x.mapTileVisible === undefined || typeof x.mapTileVisible === "boolean") &&
     (typeof x.baseMap === "undefined" ||
       x.baseMap === null ||
       typeof x.baseMap === "string") &&
@@ -756,6 +757,8 @@ export async function POST(
           mapTile: normalizeMapTile(
             settings.mapTile === undefined ? existing.settings?.mapTile : settings.mapTile,
           ),
+          mapTileVisible: settings.mapTileVisible ?? existing.settings?.mapTileVisible ?? true,
+          baseMap: settings.baseMap === undefined ? existing.settings?.baseMap : settings.baseMap,
           topBar: normalizeMapTopBar(settings.topBar ?? existing.settings?.topBar),
           sidebar: normalizeMapSidebar(settings.sidebar === undefined ? existing.settings?.sidebar : settings.sidebar),
           popup: normalizeMapPopup(settings.popup === undefined ? existing.settings?.popup : settings.popup),

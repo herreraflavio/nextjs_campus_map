@@ -199,6 +199,7 @@ export interface ExportBodySettingsForRef {
   } | null;
   featureLayers: FeatureLayerConfig[] | null;
   mapTile: string | null;
+  mapTileVisible?: boolean;
   baseMap: string | null;
   apiSources: string[];
 }
@@ -219,6 +220,7 @@ export interface SaveSettings {
   } | null;
   featureLayers: FeatureLayerConfig[] | null;
   mapTile?: string | null;
+  mapTileVisible?: boolean;
   baseMap?: string | null;
   apiSources?: string[];
 }

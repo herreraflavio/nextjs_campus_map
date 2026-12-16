@@ -7,13 +7,14 @@ import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import { MapViewRef, settingsEvents, settingsRef } from "./arcgisRefs";
 import styles from "./BasemapPicker.module.css";
 
-const options = [
-  { id: "current", name: "Current" },
+const currentOption = { id: "current", name: "Current" } as const;
+const lightGray = { id: "arcgis/light-gray", name: "Light gray" } as const;
+const presets = [
   { id: "arcgis/dark-gray", name: "Dark gray" },
   { id: "osm/standard", name: "OpenStreetMap" },
   { id: "arcgis/imagery/standard", name: "Satellite imagery" },
 ] as const;
-type Choice = typeof options[number]["id"];
+type Choice = typeof presets[number]["id"] | typeof currentOption.id | typeof lightGray.id;
 
 async function loadStyle(id: Exclude<Choice, "current">) {
   const Basemap = await new Promise<typeof __esri.Basemap>((resolve, reject) => {
@@ -47,8 +48,13 @@ export default function BasemapPicker() {
   const [loading, setLoading] = useState<Choice | null>(null);
   const [failed, setFailed] = useState(false);
   const current = useRef(map?.basemap);
-  const savedId = useRef(settingsRef.current.baseMap);
+  const [savedId, setSavedId] = useState(settingsRef.current.baseMap);
   const request = useRef(0);
+  // If the saved style is already listed, check that tile and keep light
+  // gray available in the first slot instead of listing the style twice.
+  const preset = presets.find(option => option.id === savedId);
+  const options = [preset ? lightGray : currentOption, ...presets];
+  const active = selected === "current" && preset ? preset.id : selected;
 
   useEffect(() => {
     if (!map) return;
@@ -56,9 +62,9 @@ export default function BasemapPicker() {
       if (!map) return;
       // A builder change to the saved basemap resets the background choice.
       const next = settingsRef.current.baseMap;
-      if (savedId.current !== next) {
+      if (savedId !== next) {
         request.current++;
-        savedId.current = next;
+        setSavedId(next);
         map.basemap = next || "arcgis/nova";
         current.current = map.basemap;
         setSelected("current");
@@ -70,7 +76,7 @@ export default function BasemapPicker() {
       request.current++;
       settingsEvents.removeEventListener("change", sync);
     };
-  }, [map]);
+  }, [map, savedId]);
 
   function close() {
     request.current++;
@@ -109,8 +115,8 @@ export default function BasemapPicker() {
       <h2>Basemap</h2>
       <div className={styles.choices}>
         {options.map(({ id, name }) => (
-          <button key={id} type="button" onClick={() => void choose(id)}
-            aria-pressed={id === selected} aria-label={name} data-style={id}>
+          <button key={id} type="button" onClick={() => void choose(id === preset?.id ? "current" : id)}
+            aria-pressed={id === active} aria-label={name} data-style={id}>
             <svg viewBox="0 0 120 56" aria-hidden="true">
               <path fill="var(--park)" d="M0 0H45L28 25H0ZM88 56H120V20Z"/>
               <path fill="var(--water)" d="M0 50Q35 56 63 24Q81 5 120 4V0H95Q77 0 56 18Q28 45 0 40Z"/>
@@ -118,7 +124,7 @@ export default function BasemapPicker() {
               <path fill="var(--roof)" d="M44 8h14v8H44zM70 29h8v15h-8zM81 34h9v10h-9zM8 28h9v8H8zM96 8h11v6H96z"/>
             </svg>
             <span>{name}</span>
-            {selected === id && <CheckRoundedIcon className={styles.check} />}
+            {active === id && <CheckRoundedIcon className={styles.check} />}
           </button>
         ))}
       </div>

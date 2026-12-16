@@ -106,6 +106,7 @@ type ArcGISMapPayload = {
     } | null;
     featureLayers: FeatureLayerConfig[] | null;
     mapTile: string | null;
+    mapTileVisible: boolean;
     mapIcons: MapIcons;
     baseMap: string | null;
     apiSources: string[];
@@ -535,6 +536,7 @@ export default function ArcGISWrapper({
           constraints,
           featureLayers: rawS.featureLayers ?? null,
           mapTile: normalizeMapTile(rawS.mapTile),
+          mapTileVisible: rawS.mapTileVisible !== false,
           mapIcons: normalizeMapIcons(rawS.mapIcons),
           baseMap,
           apiSources,
@@ -551,6 +553,7 @@ export default function ArcGISWrapper({
           settingsRef.current.featureLayers = settings.featureLayers ?? null;
           settingsRef.current.constraints = settings.constraints;
           settingsRef.current.mapTile = settings.mapTile;
+          settingsRef.current.mapTileVisible = settings.mapTileVisible;
           settingsRef.current.mapIcons = settings.mapIcons;
           settingsRef.current.baseMap = settings.baseMap;
           settingsRef.current.apiSources = settings.apiSources;

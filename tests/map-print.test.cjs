@@ -137,6 +137,32 @@ test('exports follow the viewed basemap and respect campus tile visibility witho
   }
 });
 
+test('a satellite default keeps the campus graphic out of downloads until the viewer enables it', () => {
+  const previous = settingsRef.current;
+  const saved = { ...previous, baseMap: 'arcgis/imagery/standard', mapTileVisible: false,
+    mapTile: 'https://example.test/{level}/{col}/{row}.png' };
+  settingsRef.current = Object.freeze(saved);
+  try {
+    for (const id of ['campus-xyz', 'campus-tiles']) {
+      const campus = { id, visible: saved.mapTileVisible };
+      const map = { basemap: {}, layers: { toArray: () => [campus] },
+        findLayerById: name => name === id ? campus : undefined };
+      const view = { map, extent: { xmin: 0, ymin: 0, xmax: 50, ymax: 50 } };
+      const capture = () => source.snapshot(view, { areas: [west], paint: { west: { '1_0': '#445566' } } });
+      const original = capture();
+      assert.equal(original.basemap, saved.baseMap);
+      assert.equal(original.template, null);
+      const { layers } = geometry.defaultLayout(original);
+      assert.ok(layers.base && layers.pixels && !layers.tiles);
+      campus.visible = true;
+      assert.equal(geometry.defaultLayout(capture()).layers.tiles, true);
+      assert.equal(original.available.tiles, false);
+    }
+  } finally {
+    settingsRef.current = previous;
+  }
+});
+
 test('print resolution and paper orientation are independent of the screen and preserve framing', () => {
   const snap = { extents: { whole: { xmin: -2000, xmax: 2000, ymin: -1000, ymax: 1000 } } };
   const layout = { ...geometry.defaultLayout(snap), aspect: 'photo' };

@@ -76,6 +76,7 @@ type ArcGISMapProps = {
     } | null;
     featureLayers: FeatureLayerConfig[] | null;
     mapTile: string | null;
+    mapTileVisible: boolean;
     mapIcons: MapIcons;
     baseMap: string | null;
     apiSources: string[];
@@ -854,16 +855,17 @@ export default function ArcGISMap({
           });
           spriteLayerRef.current = spriteLayer;
 
-          const createTileLayer = (url: string | null): __esri.Layer | null => {
+          const createTileLayer = (url: string | null, visible: boolean): __esri.Layer | null => {
             if (!url) return null;
             const layer = /\/MapServer\/?$/i.test(url)
-              ? new TileLayer({ url, id: "campus-tiles", opacity: 1 })
-              : new WebTileLayer({ urlTemplate: url, id: "campus-xyz", opacity: 1 });
+              ? new TileLayer({ url, id: "campus-tiles", visible })
+              : new WebTileLayer({ urlTemplate: url, id: "campus-xyz", visible });
             layer.z = 15;
             return layer;
           };
           let tileUrl = mapData.settings.mapTile;
-          let campusTiles = createTileLayer(tileUrl);
+          let tileDefault = mapData.settings.mapTileVisible;
+          let campusTiles = createTileLayer(tileUrl, tileDefault);
 
           (finalizedLayer as any).z = 30;
           (editingLayer as any).z = 40;
@@ -915,13 +917,20 @@ export default function ArcGISMap({
           // Replace only the overlay so applying settings keeps the current view and drawings.
           settingsEvents.addEventListener("change", () => {
             const nextUrl = settingsRef.current.mapTile;
-            if (nextUrl === tileUrl) return;
+            const nextDefault = settingsRef.current.mapTileVisible !== false;
+            if (nextUrl === tileUrl) {
+              // An unrelated save should preserve a viewer's temporary toggle.
+              if (campusTiles && nextDefault !== tileDefault) campusTiles.visible = nextDefault;
+              tileDefault = nextDefault;
+              return;
+            }
             if (campusTiles) {
               map.remove(campusTiles);
               campusTiles.destroy();
             }
             tileUrl = nextUrl;
-            campusTiles = createTileLayer(tileUrl);
+            tileDefault = nextDefault;
+            campusTiles = createTileLayer(tileUrl, tileDefault);
             if (campusTiles) map.add(campusTiles);
           }, { signal: controller.signal });
 
