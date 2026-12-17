@@ -162,6 +162,79 @@ test('public reads omit account data and the server checks ownership and privacy
   assert.equal(writes.length, 0);
 });
 
+test('only the owner can enable guest painting on a public map without creating an event', async () => {
+  const { call, board, map, owner, visitor, writes } = fixture();
+  const enable = { action: 'boardGuests', allowGuests: true };
+  const initial = await call(null);
+  assert.equal(initial.headers.has('X-Pixel-Guest'), false);
+  assert.equal((await initial.json()).allowGuests, false);
+  assert.equal((await call(null, 'PATCH', enable)).status, 403);
+  assert.equal((await call(visitor, 'PATCH', enable)).status, 403);
+  assert.equal((await call(owner, 'PATCH', { ...enable, allowGuests: 'true' })).status, 400);
+  assert.equal((await call(owner, 'PATCH', { ...enable, configVersion: 2 })).status, 409);
+  map.isPrivate = true;
+  assert.equal((await call(owner, 'PATCH', enable)).status, 400);
+  map.isPrivate = false;
+  assert.equal(writes.length, 0);
+  assert.equal((await call(owner, 'PATCH', enable)).status, 200);
+  assert.deepEqual(writes[0].update, { $set: { allowGuests: true }, $inc: { configVersion: 1, version: 1 } });
+  board.allowGuests = true;
+  const response = await call(null);
+  const key = response.headers.get('X-Pixel-Guest');
+  const state = await response.json();
+  assert.ok(key && state.allowGuests);
+  assert.equal(state.event, undefined);
+  assert.equal(state.canManage, false);
+  map.isPrivate = true;
+  assert.equal((await call(null, 'POST', turn, '', key)).status, 403);
+  map.isPrivate = false;
+  assert.equal((await call(owner, 'PATCH', { ...enable, allowGuests: false })).status, 200);
+  board.allowGuests = false;
+  assert.equal((await call(null, 'POST', turn, '', key)).status, 401);
+});
+
+test('owners can opt in before creating the first painting area', async () => {
+  const { call, boards, owner, map } = fixture();
+  boards.findOne = async () => null;
+  let created;
+  boards.insertOne = async doc => { created = doc; };
+  const enable = { action: 'boardGuests', allowGuests: true, configVersion: 0 };
+  assert.equal((await call(owner, 'PATCH', enable)).status, 200);
+  assert.deepEqual(created, { _id: map._id, areas: [], allowGuests: true, version: 1, configVersion: 1 });
+  boards.insertOne = async () => { throw Object.assign(new Error('conflict'), { code: 11000 }); };
+  assert.equal((await call(owner, 'PATCH', enable)).status, 409);
+});
+
+test('regular guests can replace colors but cannot erase, manage, or bypass area cooldowns', async () => {
+  const { call, board, map, visitor, writes } = fixture();
+  board.allowGuests = true;
+  const key = (await call(null)).headers.get('X-Pixel-Guest');
+  const id = guests.guestPlayerId(String(map._id), key);
+  const post = data => call(null, 'POST', data, '', key);
+  assert.equal((await call(null, 'POST', turn)).status, 401);
+  assert.equal((await call(null, 'POST', turn, '', guests.newGuestKey('other-map'))).status, 401);
+  assert.equal((await call(null, 'PATCH', { action: 'remove', areaId: west.id }, '', key)).status, 403);
+  assert.equal((await post({ ...turn, action: 'erase', color: '#eeeeee' })).status, 403);
+  assert.equal((await post({ ...turn, point: [45, 45] })).status, 403);
+  assert.equal(writes.length, 0);
+  const { serverTime, nextAt } = await (await post(turn)).json();
+  assert.equal(nextAt, serverTime + 60000);
+  assert.deepEqual(writes[0].update.$set, { ['last.' + id + '.west']: serverTime, 'paint.west.0_0': '#abcdef' });
+  board.last[id] = { west: serverTime };
+  const reload = await (await call(null, 'GET', {}, '', key)).json();
+  assert.equal(reload.nextAt.west, nextAt);
+  assert.equal(reload.last, undefined);
+  assert.equal((await post(turn)).status, 429);
+  const freeTurn = { ...turn, areaId: east.id, point: [31, -6] };
+  assert.equal((await post(freeTurn)).status, 200);
+  assert.equal((await post({ ...freeTurn, color: '#ff22cc' })).status, 200);
+  assert.deepEqual(writes.at(-1).update.$set, { 'paint.east.0_0': '#ff22cc' });
+  const other = (await call(null)).headers.get('X-Pixel-Guest');
+  assert.equal((await call(null, 'POST', turn, '', other)).status, 200);
+  assert.equal((await call(visitor, 'POST', turn, '', key)).status, 200);
+  assert.ok(writes.at(-1).update.$set['last.' + visitor + '.west']);
+});
+
 test('turns enforce area and account cooldowns, reject stale grids and allow overwrites', async () => {
   const { call, visitor, owner, writes, boards } = fixture();
   assert.equal((await call(visitor, 'POST', { ...turn, configVersion: 1 })).status, 409);
@@ -415,6 +488,17 @@ function eventFixture() {
   f.board.event = event;
   return { ...f, event, now };
 }
+
+test('an event never inherits guest access from a regular board', async () => {
+  const { call, board, map, owner, writes } = eventFixture();
+  board.allowGuests = true;
+  const state = await call(null);
+  assert.equal(state.headers.has('X-Pixel-Guest'), false);
+  assert.equal((await state.json()).allowGuests, false);
+  assert.equal((await call(null, 'POST', { ...turn, color: '#ff4500' }, '', guests.newGuestKey(String(map._id)))).status, 401);
+  assert.equal((await call(owner, 'PATCH', { action: 'boardGuests', allowGuests: true })).status, 409);
+  assert.equal(writes.length, 0);
+});
 
 test('only the owner can opt a public event into guest painting without changing its schedule', async () => {
   const { call, map, owner, visitor, event, writes } = eventFixture();

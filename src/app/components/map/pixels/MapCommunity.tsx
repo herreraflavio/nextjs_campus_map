@@ -123,12 +123,12 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
   const owner = builder && board?.canManage;
   const [archive, setArchive] = useState<Archive | null>(null);
   const event = board?.event;
-  const guest = !user && !isPrivate && event?.allowGuests === true;
+  const guest = !user && !isPrivate && board?.allowGuests === true;
   const phase = board && event ? phaseAt(event, board.serverTime) : null;
   const live = phase !== "waiting" && phase !== "closed";
   const palette = event ? phase === "white" ? [WHITE] : EVENT_COLORS : colors;
   const ink = event && !palette.includes(color) ? phase === "white" ? WHITE : EVENT_COLORS[2] : color;
-  const canErase = !event || owner;
+  const canErase = event ? owner : !guest;
   const snapshot = event && owner && painting && screen === "areas" ? archive : null;
   const paint = snapshot?.paint ?? board?.paint;
   const drawing = screen === "draw";
@@ -336,7 +336,9 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
             <button aria-label="Close map panel" className={styles.close} onClick={() => show(null)}><CloseIcon fontSize="small" /></button>
           </div>
           {panel === "account" ? <>
-            {guest && live && <button className={styles.secondary} onClick={() => show("pixels")}>Play as guest</button>}
+            {guest && live && <button className={styles.secondary} onClick={() => show("pixels")}>
+              {event ? "Play as guest" : "Paint as guest"}
+            </button>}
             <MapAccount onSignedIn={() => show(resume ? "pixels" : null)} />
           </> : (
             <>
@@ -372,20 +374,20 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
                             <SearchIcon fontSize="small" />
                           </button>}
                         </div>
-                        <p>{active.pixelSize} m pixels · {event ? phase === "white" ? "White only" :
+                        <p>{guest && !event && "Guest · "}{active.pixelSize} m pixels · {event ? phase === "white" ? "White only" :
                           unlocked.length + " of " + areas.length + " roofs open" : cooldownLabel(active)}</p>
                         <div className={styles.palette} data-event={!!event} role="group" aria-label="Pixel color">
                           {palette.map(value => <button key={value} title={value} aria-label={"Color " + value}
                             aria-pressed={!erasing && ink === value} onClick={() => chooseColor(value)}
                             style={{ background: value }}>{!erasing && ink === value && <CheckIcon fontSize="small" />}</button>)}
                         </div>
-                        {canErase && <div className={styles.row}>
+                        {(!event || canErase) && <div className={styles.row}>
                           {!event && <label className={styles.custom}>Custom color<input type="color" value={color}
                             onClick={() => chooseColor(color)} onChange={e => chooseColor(e.target.value)} /></label>}
-                          <button className={styles.eraser} aria-pressed={erasing} disabled={pending}
+                          {canErase && <button className={styles.eraser} aria-pressed={erasing} disabled={pending}
                             onClick={() => { setErasing(!erasing); setMessage(""); }}>
                             <BackspaceOutlinedIcon fontSize="small" /> Eraser
-                          </button>
+                          </button>}
                         </div>}
                       </div>
                       <div className={styles.paintFooter}>
@@ -412,7 +414,15 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
               </>}
               {owner && screen === "areas" && !event && (
                 <>
-                  <p>Only signed-in visitors can paint inside these boundaries.</p>
+                  {!isPrivate && <div className={styles.stack}>
+                    <label className={styles.cooldown}>Allow guest painting
+                      <input type="checkbox" checked={board.allowGuests} disabled={pending}
+                        onChange={e => void change("PATCH", { action: "boardGuests", allowGuests: e.target.checked })} />
+                    </label>
+                    <p role="status">{board.allowGuests
+                      ? "Guests can place and replace pixels. Erasing requires sign-in. Area cooldowns apply per browser."
+                      : "Only signed-in visitors can paint inside these boundaries."}</p>
+                  </div>}
                   <button className={styles.primary} disabled={!drawingsReady} onClick={() => {
                     show(null);
                     requestDrawingCreation({ geometryType: "polygon", categoryId: null, iconUrl: null,

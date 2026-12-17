@@ -24,6 +24,7 @@ type BoardDoc = {
   areas: StoredArea[];
   paint?: Record<string, Paint>;
   last?: Record<string, Record<string, number>>;
+  allowGuests?: boolean;
   event?: PixelEvent;
   turns?: Record<string, number[]>;
   lastPaintAt?: number;
@@ -66,17 +67,17 @@ async function handle(request: Request, context: Context, retryBody?: object): P
   const knownVersion = since && /^\d+$/.test(since) ? Number(since) : null;
   if (history !== null && !canManage) return failure("Only the map owner can view snapshots.", 403);
   const board = await boards.findOne({ _id }, { projection: {
-    areas: 1, version: 1, configVersion: 1, event: 1, lastPaintAt: 1,
+    areas: 1, version: 1, configVersion: 1, allowGuests: 1, event: 1, lastPaintAt: 1,
     // A full campus can have over 150k painted cells. Reuse them when
     // only the clock or allowance changed since this viewer's last poll.
     ...(request.method !== "POST" && history === null ? {
       paint: knownVersion == null ? 1 : { $cond: [{ $eq: ["$version", knownVersion] }, "$$REMOVE", "$paint"] },
     } : {}),
-    ...(userId ? { ["last." + userId]: 1 } : {}),
-    ...(playerId ? { ["turns." + playerId]: 1 } : {}),
+    ...(playerId ? { ["last." + playerId]: 1, ["turns." + playerId]: 1 } : {}),
   } });
   const event = board?.event;
-  const guestAccess = !map.isPrivate && event?.allowGuests === true;
+  // An event always controls its own access, even if the map used to allow guests.
+  const guestAccess = !map.isPrivate && (event ? event.allowGuests : board?.allowGuests) === true;
   if (request.method === "POST" && !userId) {
     if (!guestAccess) return failure("Sign in to paint.", 401);
     if (!playerId) return failure("Refresh the map to continue as a guest.", 401);
@@ -128,7 +129,7 @@ async function handle(request: Request, context: Context, retryBody?: object): P
     return found;
   }
   const configVersion = board?.configVersion ?? 0;
-  const last = userId ? board?.last?.[userId] : undefined;
+  const last = playerId ? board?.last?.[playerId] : undefined;
   const nextTime = (area: StoredArea) => {
     const previous = last?.[area.id];
     const seconds = cooldownSecondsFor(area);
@@ -149,7 +150,7 @@ async function handle(request: Request, context: Context, retryBody?: object): P
       return [{ ...a, ...lock, name: drawing?.attributes.name?.trim().slice(0, 64) || a.name, needsSync }];
     });
     const data: PixelBoard = {
-      areas: visible, configVersion, canManage,
+      areas: visible, configVersion, canManage, allowGuests: guestAccess,
       paint: Object.fromEntries(visible.filter(a => board?.paint?.[a.id]).map(a => [a.id, board!.paint![a.id]])),
       nextAt: Object.fromEntries(visible.map(area => [area.id, allowance?.nextAt ?? nextTime(area)])),
       serverTime: now,
@@ -224,11 +225,11 @@ async function handle(request: Request, context: Context, retryBody?: object): P
       return reply({ areaId: area.id, key: cell.key, color: erasing ? null : color,
         allowance: next, nextAt: next.nextAt, serverTime: now });
     }
-    if (!userId) return failure("Sign in to paint.", 401);
+    if (erasing && !userId) return failure("Guests cannot erase pixels.", 403);
     const waitMs = cooldownSecondsFor(area) * 1000;
     const nextAt = nextTime(area);
     if (now < nextAt) return reply({ error: "This area is cooling down.", nextAt, serverTime: now }, 429);
-    const timer = "last." + userId + "." + area.id;
+    const timer = "last." + playerId + "." + area.id;
     const color = input.color.toLowerCase();
     const pixel = "paint." + area.id + "." + cell.key;
     const values: Record<string, string | number> = {};
@@ -257,12 +258,33 @@ async function handle(request: Request, context: Context, retryBody?: object): P
       if (latest?.configVersion !== configVersion) return failure("The area changed. Pick a pixel again.", 409);
       if (erasing && latest.paint?.[area.id]?.[cell.key] !== color) return changed();
       return reply({ error: "This area is cooling down.", serverTime: Date.now(),
-        nextAt: (latest.last?.[userId]?.[area.id] ?? now) + waitMs }, 429);
+        nextAt: (latest.last?.[playerId]?.[area.id] ?? now) + waitMs }, 429);
     }
     return reply({ areaId: area.id, key: cell.key, color: erasing ? null : color,
       nextAt: waitMs ? now + waitMs : 0, serverTime: now });
   }
 
+  const conflict = () => failure("The board changed. Review the current areas and try again.", 409);
+  async function createBoard(areas: StoredArea[], allowGuests = false) {
+    try {
+      await boards.insertOne({ _id, areas, allowGuests, version: 1, configVersion: 1 });
+      return reply({ ok: true });
+    } catch (error) {
+      if ((error as { code?: number }).code === 11000) return conflict();
+      throw error;
+    }
+  }
+  if (input.action === (event ? "eventGuests" : "boardGuests")) {
+    if (typeof input.allowGuests !== "boolean" || (input.allowGuests && map.isPrivate)) {
+      return failure("Guest painting is only available on public maps.");
+    }
+    if (!board) return createBoard([], input.allowGuests);
+    const result = await boards.updateOne({ _id, configVersion }, {
+      $set: { [event ? "event.allowGuests" : "allowGuests"]: input.allowGuests },
+      $inc: { configVersion: 1, version: 1 },
+    });
+    return result.matchedCount ? reply({ ok: true }) : failure("Settings changed. Refresh and retry.", 409);
+  }
   if (event && board) {
     if (input.action === "snapshot") {
       await checkpoint("manual");
@@ -284,19 +306,9 @@ async function handle(request: Request, context: Context, retryBody?: object): P
       });
       return result.matchedCount ? reply({ ok: true }) : failure("Settings changed. Refresh and retry.", 409);
     }
-    if (input.action === "eventGuests") {
-      if (typeof input.allowGuests !== "boolean" || (input.allowGuests && map.isPrivate)) {
-        return failure("Guest painting is only available on public maps.");
-      }
-      const result = await boards.updateOne({ _id, configVersion }, {
-        $set: { "event.allowGuests": input.allowGuests }, $inc: { configVersion: 1, version: 1 },
-      });
-      return result.matchedCount ? reply({ ok: true }) : failure("Settings changed. Refresh and retry.", 409);
-    }
     return failure("Event grids are fixed to keep the painting history aligned.", 409);
   }
   if (input.areaId != null && !area) return failure("Area not found.", 404);
-  const conflict = () => failure("The board changed. Review the current areas and try again.", 409);
   let updated: StoredArea[];
   const changes: Record<string, Paint> = {};
   if (input.action === "remove" && area) {
@@ -361,25 +373,16 @@ async function handle(request: Request, context: Context, retryBody?: object): P
   } else {
     return failure("Choose a valid area action.");
   }
-  if (!board) {
-    try {
-      await boards.insertOne({ _id, areas: updated, version: 1, configVersion: 1 });
-    } catch (error) {
-      if ((error as { code?: number }).code === 11000) return conflict();
-      throw error;
-    }
-  } else {
-    // Owners can switch cooldowns during a burst of writes. Only changes that
-    // replace or remove paint need to guard against intervening pixel writes.
-    const changesPaint = input.action === "remove" || Object.keys(changes).length > 0;
-    const result = await boards.updateOne({ _id, ...(changesPaint ? { version: board.version } : { configVersion }) }, {
-      $set: { areas: updated, ...changes },
-      ...(input.action === "remove" ? { $unset: { ["paint." + area!.id]: "" as const } } : {}),
-      $inc: { version: 1, configVersion: 1 },
-    });
-    if (!result.matchedCount) return conflict();
-  }
-  return reply({ ok: true });
+  if (!board) return createBoard(updated);
+  // Owners can switch cooldowns during a burst of writes. Only changes that
+  // replace or remove paint need to guard against intervening pixel writes.
+  const changesPaint = input.action === "remove" || Object.keys(changes).length > 0;
+  const result = await boards.updateOne({ _id, ...(changesPaint ? { version: board.version } : { configVersion }) }, {
+    $set: { areas: updated, ...changes },
+    ...(input.action === "remove" ? { $unset: { ["paint." + area!.id]: "" as const } } : {}),
+    $inc: { version: 1, configVersion: 1 },
+  });
+  return result.matchedCount ? reply({ ok: true }) : conflict();
 }
 
 async function respond(request: Request, context: Context) {

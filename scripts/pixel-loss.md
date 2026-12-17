@@ -27,7 +27,9 @@ The rules and exported maps acknowledge the [UC Merced Library GIS Center](https
 
 ## Owner controls
 
-On a public event, open the pencil and **Event settings & history** to switch **Allow guest painting** on or off. It saves immediately and defaults to off for existing events. A guest shares a balance across roofs and tabs in the same browser. When browser storage is unavailable, the balance follows the current tab until reload. Signing in uses the account’s balance. Other maps still require accounts.
+On a public event, open the pencil and **Event settings & history** to switch **Allow guest painting** on or off. It saves immediately and defaults to off for existing events. A guest shares a balance across roofs and tabs in the same browser. When browser storage is unavailable, the balance follows the current tab until reload. Signing in uses the account’s balance.
+
+On a public map without an event, the owner can enable **Allow guest painting** under **Manage pixel areas**. This separate setting defaults to off. Guests can place or replace pixels inside the boundaries and follow each area's cooldown per browser. Erasing requires sign-in. Starting an event uses the event's own guest setting.
 
 In the builder, choose the pencil and **Event settings & history**. Enter the opening, start of white-only painting, and closing in Pacific time. For a one-day finale, set the closing time first and select **Use the last 24 hours for white only**. **Save schedule** immediately redistributes the six roof groups at equal intervals across the color phase, replacing the 8 PM daily openings above. Changing the schedule can reopen or lock roofs and preserves the artwork and snapshot history.
 

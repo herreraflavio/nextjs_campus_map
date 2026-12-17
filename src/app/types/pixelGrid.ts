@@ -16,6 +16,7 @@ export type PixelArea = {
 };
 export type Paint = Record<string, string>;
 export type PixelBoard = {
+  allowGuests: boolean;
   event?: import("./pixelEvent").PixelEvent;
   allowance?: import("./pixelEvent").Allowance;
   areas: PixelArea[];
