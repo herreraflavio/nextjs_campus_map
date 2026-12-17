@@ -18,6 +18,7 @@ function load(file, mocks = {}) {
 
 const grid = load('types/pixelGrid.ts');
 const { watchPixelClicks } = load('components/map/pixels/pixelClicks.ts');
+const { highlightSketchBoundaries } = load('components/map/admin/sketchBoundaries.ts');
 const guests = load('../lib/pixelGuest.ts');
 process.env.NEXTAUTH_SECRET = 'local-pixel-tests-only';
 const west = {
@@ -28,6 +29,40 @@ const east = {
   ...west, id: 'east', name: 'East', pixelSize: 10, cooldownSeconds: 0,
   vertices: west.vertices.map(([x, y]) => [x + 25, y]),
 };
+
+test('drawing highlights only linked, borderless polygons and leaves their symbols untouched', async () => {
+  const boundary = { attributes: { id: 'roof' }, geometry: { type: 'polygon' },
+    symbol: { color: [0, 40, 86, 0], outline: { width: 0 } } };
+  const original = structuredClone(boundary);
+  const layer = { graphics: { toArray: () => [
+    boundary, { ...boundary, attributes: { id: 'other' } }, { ...boundary, geometry: { type: 'point' } },
+  ] } };
+  const areas = [{ ...west, polygonId: 'roof', borderWidth: 0, needsSync: true },
+    { ...east, polygonId: 'other', borderWidth: 2 }];
+  const calls = [], styles = [];
+  const view = {
+    highlights: { some: fn => styles.some(fn), add: style => styles.push(style) },
+    whenLayerView: async () => ({
+      highlight(graphics, options) {
+        calls.push({ graphics, name: options.name });
+        return { remove: () => calls.push('removed') };
+      },
+    }),
+  };
+  const stop = highlightSketchBoundaries(view, layer, areas);
+  await Promise.resolve();
+  assert.equal(styles.length, 1);
+  assert.deepEqual(calls, [{ graphics: [boundary], name: styles[0].name }]);
+  assert.equal(calls[0].graphics[0], boundary);
+  stop();
+  assert.deepEqual(boundary, original);
+  assert.equal(areas[0].borderWidth, 0);
+  assert.equal(highlightSketchBoundaries(view, layer, [{ ...west, borderWidth: 0 }]), undefined);
+  // Stopping before ArcGIS resolves the layer view must not leave a highlight.
+  highlightSketchBoundaries(view, layer, areas)();
+  await Promise.resolve();
+  assert.deepEqual(calls.slice(1), ['removed']);
+});
 
 test('left clicks and taps select while a secondary mouse click paints its own point once', () => {
   const handlers = new Map(), picks = [], labels = [];

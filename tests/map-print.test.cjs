@@ -337,6 +337,14 @@ test('print pixels use frozen map coordinates, clip to roofs and omit the editor
   assert.deepEqual(colors.map(cell => cell.color), ['#112233', '#445566']);
   assert.equal(colors[0].x + colors[0].width, colors[1].x);
   assert.equal(colors[0].x * 3.25 + 50, 18);
+  for (const options of [{}, { print: true, editing: { draft: [], point: null } }]) {
+    strokes.length = colors.length = 0;
+    rendering.drawPixelLayer(ctx, frame, {
+      areas: [{ ...west, polygonId: 'roof', borderWidth: 0 }], paint: { west: { '0_0': '#112233' } },
+    }, options);
+    assert.deepEqual(strokes, []);
+    assert.deepEqual(colors.map(cell => cell.color), ['#112233']);
+  }
 });
 
 test('polygon symbols and boundary labels share CSS pixel offsets, clockwise rotation and print scaling', () => {

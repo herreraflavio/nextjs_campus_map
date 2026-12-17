@@ -19,7 +19,8 @@ import {
   normalizePolylineAnimation,
 } from "@/app/types/myTypes";
 import { useSession } from "next-auth/react";
-import { useMapId } from "@/app/context/MapContext";
+import { useMapAreas, useMapId } from "@/app/context/MapContext";
+import { highlightSketchBoundaries } from "./sketchBoundaries";
 import { captureMapHydrationGuard, getMapHydrationStatus, waitForMapHydration } from "../mapHydration";
 import { yieldMapWork } from "../hydrateGraphics";
 import { labelSymbol } from "@/app/types/mapLabel";
@@ -66,6 +67,13 @@ export default function ToggleSketchTool() {
   const { data: session } = useSession();
   const userEmail = session?.user?.email;
   const mapId = useMapId();
+  const areas = useMapAreas();
+  useEffect(() => {
+    const view = MapViewRef.current;
+    const layer = editingLayerRef.current;
+    if (active && view && layer) return highlightSketchBoundaries(view, layer, areas);
+  }, [active, areas]);
+
   const pendingActivationRef = useRef<AbortController | null>(null);
   useEffect(() => {
     pendingActivationRef.current?.abort();
