@@ -228,6 +228,31 @@ test('only the owner can enable guest painting on a public map without creating 
   assert.equal((await call(null, 'POST', turn, '', key)).status, 401);
 });
 
+test('only the owner can show guides on load, independently of guest access and paint', async () => {
+  const { call, board, map, owner, visitor, writes } = fixture();
+  const enable = { action: 'boardGrid', showGridOnLoad: true };
+  assert.equal((await (await call(null)).json()).showGridOnLoad, false);
+  assert.equal((await call(null, 'PATCH', enable)).status, 403);
+  assert.equal((await call(visitor, 'PATCH', enable)).status, 403);
+  assert.equal((await call(owner, 'PATCH', { ...enable, showGridOnLoad: 'true' })).status, 400);
+  assert.equal((await call(owner, 'PATCH', { ...enable, configVersion: 2 })).status, 409);
+  assert.equal(writes.length, 0);
+  assert.equal((await call(owner, 'PATCH', enable)).status, 200);
+  assert.deepEqual(writes[0], {
+    filter: { _id: map._id, configVersion: 3 },
+    update: { $set: { showGridOnLoad: true }, $inc: { configVersion: 1, version: 1 } },
+  });
+  Object.assign(board, writes[0].update.$set);
+  const state = await (await call(null)).json();
+  assert.equal(state.showGridOnLoad, true);
+  assert.equal(state.allowGuests, false);
+  assert.equal(state.event, undefined);
+  assert.deepEqual(state.paint, board.paint);
+  map.isPrivate = true;
+  assert.equal((await call(owner, 'PATCH', { ...enable, showGridOnLoad: false })).status, 200);
+  assert.deepEqual(writes[1].update.$set, { showGridOnLoad: false });
+});
+
 test('owners can opt in before creating the first painting area', async () => {
   const { call, boards, owner, map } = fixture();
   boards.findOne = async () => null;
@@ -236,6 +261,8 @@ test('owners can opt in before creating the first painting area', async () => {
   const enable = { action: 'boardGuests', allowGuests: true, configVersion: 0 };
   assert.equal((await call(owner, 'PATCH', enable)).status, 200);
   assert.deepEqual(created, { _id: map._id, areas: [], allowGuests: true, version: 1, configVersion: 1 });
+  assert.equal((await call(owner, 'PATCH', { action: 'boardGrid', showGridOnLoad: true, configVersion: 0 })).status, 200);
+  assert.deepEqual(created, { _id: map._id, areas: [], allowGuests: false, showGridOnLoad: true, version: 1, configVersion: 1 });
   boards.insertOne = async () => { throw Object.assign(new Error('conflict'), { code: 11000 }); };
   assert.equal((await call(owner, 'PATCH', enable)).status, 409);
 });
@@ -524,7 +551,7 @@ function eventFixture() {
   return { ...f, event, now };
 }
 
-test('an event never inherits guest access from a regular board', async () => {
+test('an event keeps control of guest access and grid visibility', async () => {
   const { call, board, map, owner, writes } = eventFixture();
   board.allowGuests = true;
   const state = await call(null);
@@ -532,6 +559,7 @@ test('an event never inherits guest access from a regular board', async () => {
   assert.equal((await state.json()).allowGuests, false);
   assert.equal((await call(null, 'POST', { ...turn, color: '#ff4500' }, '', guests.newGuestKey(String(map._id)))).status, 401);
   assert.equal((await call(owner, 'PATCH', { action: 'boardGuests', allowGuests: true })).status, 409);
+  assert.equal((await call(owner, 'PATCH', { action: 'boardGrid', showGridOnLoad: true })).status, 409);
   assert.equal(writes.length, 0);
 });
 

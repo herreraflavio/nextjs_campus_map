@@ -287,7 +287,7 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
 
   const heading = panel === "account" ? "Map account" : screen === "areas" ? event ? "Event settings" : "Pixel areas" :
     drawing ? "Draw boundary" : screen === "edit" ? (editing ? "Edit area" : "New area") : "Paint a pixel";
-  const eventGrid = !!event && live && !sketching && (!painting || screen === "paint");
+  const showGrid = (event ? live : board?.showGridOnLoad === true) && !sketching && (!painting || screen === "paint");
   const interactive = painting && !sketching && (!event || (screen === "paint" && live && !!active));
   const player = !!event && interactive && !builder;
   const loadError = error && <p role="alert">{error} <button className={styles.link} onClick={() => void load()}>Refresh</button></p>;
@@ -312,7 +312,7 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
         paint={board.paint} onRevision={onRevision} archived={!!snapshot}
         ready={drawingsReady} hidden={sketching} quiet={!!panel} />}
       {board && (areas.length > 0 || interactive) && (
-        <PixelCanvas board={{ ...board, paint: paint ?? {}, areas: display }} eventGrid={eventGrid}
+        <PixelCanvas board={{ ...board, paint: paint ?? {}, areas: display }} showGrid={showGrid}
           painting={interactive && screen !== "edit"} labelClicks={!!event && !sketching && (!panel || interactive)}
           draft={interactive ? vertices : []} point={interactive && screen === "paint" ? point : null} selectedId={active?.id}
           onPick={interactive && ((drawing && owner) || (screen === "paint" && !!active)) ? pick : null} />
@@ -423,6 +423,13 @@ export default function MapCommunity({ panel, open, builder, title, isPrivate, d
                       ? "Guests can place and replace pixels. Erasing requires sign-in. Area cooldowns apply per browser."
                       : "Only signed-in visitors can paint inside these boundaries."}</p>
                   </div>}
+                  <div className={styles.stack}>
+                    <label className={styles.cooldown}>Show boundary and grid on load
+                      <input type="checkbox" checked={board.showGridOnLoad} disabled={pending}
+                        onChange={e => void change("PATCH", { action: "boardGrid", showGridOnLoad: e.target.checked })} />
+                    </label>
+                    <p>Visitors see blue guides before they start painting. PNG exports omit these guides.</p>
+                  </div>
                   <button className={styles.primary} disabled={!drawingsReady} onClick={() => {
                     show(null);
                     requestDrawingCreation({ geometryType: "polygon", categoryId: null, iconUrl: null,

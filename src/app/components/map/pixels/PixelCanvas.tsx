@@ -12,7 +12,7 @@ import styles from "./MapCommunity.module.css";
 
 type Props = PixelEditing & {
   board: PixelBoard;
-  eventGrid: boolean;
+  showGrid: boolean;
   painting: boolean;
   labelClicks?: boolean;
   onPick: PixelPick | null;
@@ -32,7 +32,7 @@ function render(canvas: HTMLCanvasElement, view: __esri.MapView, props: Props, t
   if (canvas.height !== Math.round(height * ratio)) canvas.height = Math.round(height * ratio);
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  drawPixelLayer(ctx, frame, props.board, { eventGrid: props.eventGrid, editing: props.painting ? props : undefined });
+  drawPixelLayer(ctx, frame, props.board, { showGrid: props.showGrid, editing: props.painting ? props : undefined });
   // Linked labels must sit above the opaque cells, using the polygon's own anchor.
   const ids = new Set(props.board.areas.flatMap(a => a.polygonId ? [a.polygonId] : []));
   const linked = new Map<string, { point: XY; label: MapLabel }>();

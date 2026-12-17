@@ -25,6 +25,7 @@ type BoardDoc = {
   paint?: Record<string, Paint>;
   last?: Record<string, Record<string, number>>;
   allowGuests?: boolean;
+  showGridOnLoad?: boolean;
   event?: PixelEvent;
   turns?: Record<string, number[]>;
   lastPaintAt?: number;
@@ -67,7 +68,7 @@ async function handle(request: Request, context: Context, retryBody?: object): P
   const knownVersion = since && /^\d+$/.test(since) ? Number(since) : null;
   if (history !== null && !canManage) return failure("Only the map owner can view snapshots.", 403);
   const board = await boards.findOne({ _id }, { projection: {
-    areas: 1, version: 1, configVersion: 1, allowGuests: 1, event: 1, lastPaintAt: 1,
+    areas: 1, version: 1, configVersion: 1, allowGuests: 1, showGridOnLoad: 1, event: 1, lastPaintAt: 1,
     // A full campus can have over 150k painted cells. Reuse them when
     // only the clock or allowance changed since this viewer's last poll.
     ...(request.method !== "POST" && history === null ? {
@@ -151,6 +152,7 @@ async function handle(request: Request, context: Context, retryBody?: object): P
     });
     const data: PixelBoard = {
       areas: visible, configVersion, canManage, allowGuests: guestAccess,
+      showGridOnLoad: board?.showGridOnLoad === true,
       paint: Object.fromEntries(visible.filter(a => board?.paint?.[a.id]).map(a => [a.id, board!.paint![a.id]])),
       nextAt: Object.fromEntries(visible.map(area => [area.id, allowance?.nextAt ?? nextTime(area)])),
       serverTime: now,
@@ -265,25 +267,33 @@ async function handle(request: Request, context: Context, retryBody?: object): P
   }
 
   const conflict = () => failure("The board changed. Review the current areas and try again.", 409);
-  async function createBoard(areas: StoredArea[], allowGuests = false) {
+  async function createBoard(areas: StoredArea[], settings: Pick<BoardDoc, "allowGuests" | "showGridOnLoad"> = {}) {
     try {
-      await boards.insertOne({ _id, areas, allowGuests, version: 1, configVersion: 1 });
+      await boards.insertOne({ _id, areas, allowGuests: false, ...settings, version: 1, configVersion: 1 });
       return reply({ ok: true });
     } catch (error) {
       if ((error as { code?: number }).code === 11000) return conflict();
       throw error;
     }
   }
+  async function updateToggle(field: "allowGuests" | "event.allowGuests" | "showGridOnLoad", value: boolean) {
+    const result = await boards.updateOne({ _id, configVersion }, {
+      $set: { [field]: value },
+      $inc: { configVersion: 1, version: 1 },
+    });
+    return result.matchedCount ? reply({ ok: true }) : failure("Settings changed. Refresh and retry.", 409);
+  }
   if (input.action === (event ? "eventGuests" : "boardGuests")) {
     if (typeof input.allowGuests !== "boolean" || (input.allowGuests && map.isPrivate)) {
       return failure("Guest painting is only available on public maps.");
     }
-    if (!board) return createBoard([], input.allowGuests);
-    const result = await boards.updateOne({ _id, configVersion }, {
-      $set: { [event ? "event.allowGuests" : "allowGuests"]: input.allowGuests },
-      $inc: { configVersion: 1, version: 1 },
-    });
-    return result.matchedCount ? reply({ ok: true }) : failure("Settings changed. Refresh and retry.", 409);
+    if (!board) return createBoard([], { allowGuests: input.allowGuests });
+    return updateToggle(event ? "event.allowGuests" : "allowGuests", input.allowGuests);
+  }
+  if (!event && input.action === "boardGrid") {
+    if (typeof input.showGridOnLoad !== "boolean") return failure("Choose whether to show the grid on load.");
+    if (!board) return createBoard([], { showGridOnLoad: input.showGridOnLoad });
+    return updateToggle("showGridOnLoad", input.showGridOnLoad);
   }
   if (event && board) {
     if (input.action === "snapshot") {

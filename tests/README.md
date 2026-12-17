@@ -26,6 +26,11 @@ pixel placements save immediately, independently of the builder's autosave.
    Select **Remove pixel** and reload. Verify that the cell is empty, its
    neighbors are intact, and the area's cooldown applies. Empty cells should
    disable removal. Choosing any color should return to painting.
+6. Set the black border to zero. In **Manage pixel areas**, enable **Show
+   boundary and grid on load**. Reload the shared map with the pencil closed.
+   Check that the blue outline and grid follow the area as you zoom. Confirm
+   the preview and downloaded PNG show the artwork without either guide.
+   Turn the setting off and reload to check that the guides disappear.
 
 ## Polygon labels and painting boundaries
 

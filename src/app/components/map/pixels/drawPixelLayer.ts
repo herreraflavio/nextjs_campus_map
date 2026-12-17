@@ -37,11 +37,11 @@ export function drawPixelLayer(
   ctx: CanvasRenderingContext2D,
   frame: NonNullable<ReturnType<typeof pixelFrame>>,
   board: PixelBoard,
-  options: { editing?: PixelEditing; eventGrid?: boolean; print?: boolean; scale?: number } = {},
+  options: { editing?: PixelEditing; showGrid?: boolean; print?: boolean; scale?: number } = {},
 ) {
   const { print, scale = 1 } = options;
   // Neither the print preview nor the final PNG should include play controls.
-  const { editing, eventGrid } = print ? {} : options;
+  const { editing, showGrid } = print ? {} : options;
   const { center, screen, rotation, resolution, extent } = frame;
   ctx.save();
   ctx.translate(screen.x, screen.y);
@@ -66,7 +66,7 @@ export function drawPixelLayer(
   for (const area of board.areas) {
     const paint = board.paint[area.id];
     const border = area.borderWidth ?? 1;
-    const highlight = !area.locked && (editing || eventGrid);
+    const highlight = !area.locked && (editing || showGrid);
     if (!paint && !highlight && !border) continue;
     const { left, bottom, right, top, step } = gridFor(area);
     if (!extent || left > extent.xmax || right < extent.xmin || top < extent.ymin || bottom > extent.ymax) continue;
@@ -94,7 +94,7 @@ export function drawPixelLayer(
     // Wider opening views fit more unlocked roofs. When individual cells
     // become too small, keep every second, fourth, etc. real grid line.
     const cellSize = step / resolution;
-    if (highlight && (eventGrid || cellSize >= 7)) {
+    if (highlight && (showGrid || cellSize >= 7)) {
       const stride = 2 ** Math.max(0, Math.ceil(Math.log2(1.5 / cellSize)));
       const gap = step * stride;
       ctx.beginPath();
@@ -106,8 +106,8 @@ export function drawPixelLayer(
         ctx.moveTo(x, y + i * gap);
         ctx.lineTo(right - center.x, y + i * gap);
       }
-      ctx.lineWidth = eventGrid ? Math.min(resolution, gap * .18) : resolution;
-      ctx.strokeStyle = eventGrid ? (editing ? "#0861dfaa" : "#1264d678") : "#153f6850";
+      ctx.lineWidth = showGrid ? Math.min(resolution, gap * .18) : resolution;
+      ctx.strokeStyle = showGrid ? (editing ? "#0861dfaa" : "#1264d678") : "#153f6850";
       ctx.stroke();
     }
     if (editing?.point && area.id === editing.selectedId) {
